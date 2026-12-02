@@ -2,6 +2,7 @@
    "PRÉVIA DE FATURAMENTO" (aba PROGRAMAÇÃO + FILAS), calculadas no navegador.
    Função pura: recebe carteira, filas e programação; devolve dias, linhas e alertas.
    Regras:
+   - Dias extras de produção (Edvaldo 02/12/2026: 05, 06, 12, 13 e 16/12) entram na programação e na pintura; faturamento não cai em sábado/domingo (vai para o dia útil seguinte).
    - Dia útil = segunda a sexta fora de feriado/recesso. Calendário com pelo menos `diasMin` dias úteis.
    - Natural fatura no dia útil seguinte ao dia de produção (D+dNatural).
    - Pintado entra na fila da pintura: fila atual primeiro (por prioridade), depois linhas programadas
@@ -21,13 +22,16 @@
  const num=v=>{const n=Number(v);return Number.isFinite(n)?n:0};
  const contains=(text,list)=>{const t=up(text);return list.some(x=>up(x)&&t.includes(up(x)))};
 
- function calendario(inicio,feriados,minDias,ate){
-  const off=new Set((feriados||[]).map(x=>String(x).slice(0,10)));
+ const DIAS_EXTRA=['2026-12-05','2026-12-06','2026-12-12','2026-12-13','2026-12-16'];
+  const fimDeSemana=s=>{const w=new Date(parse(s)).getUTCDay();return w===0||w===6};
+  function calendario(inicio,feriados,minDias,ate,extras){
+   const ex=new Set(extras||[]);
+   const off=new Set((feriados||[]).map(x=>String(x).slice(0,10)));
   const dias=[];let t=parse(inicio);
   const fim=ate?parse(ate):null;
   while(dias.length<minDias||(fim!==null&&t<=fim)){
    const w=new Date(t).getUTCDay(),d=iso(t);
-   if(w!==0&&w!==6&&!off.has(d))dias.push(d);
+   if(ex.has(d)||(w!==0&&w!==6&&!off.has(d)))dias.push(d);
    t+=DAY;if(dias.length>2000)break;
   }
   return dias;
@@ -55,11 +59,13 @@
   const prog=(input.programacao||[]).filter(x=>String(x.pedido??'').trim());
   const ultimoProg=prog.filter(x=>typeof x.dia==='string').reduce((m,x)=>x.dia>m?x.dia:m,'');
   const maxIdx=prog.filter(x=>typeof x.dia==='number').reduce((m,x)=>Math.max(m,x.dia),0);
-  let dias=calendario(cfg.inicio,input.feriados,Math.max(cfg.diasMin,maxIdx),ultimoProg||null);
+  let dias=calendario(cfg.inicio,input.feriados,Math.max(cfg.diasMin,maxIdx),ultimoProg||null,input.diasExtra);
   const idx=d=>{const s=String(d).slice(0,10);let i=dias.indexOf(s);if(i>=0)return i+1;
-   if(s<dias[0])return 0;while(dias[dias.length-1]<s)dias=calendario(cfg.inicio,input.feriados,dias.length+10,null);
+   if(s<dias[0])return 0;while(dias[dias.length-1]<s)dias=calendario(cfg.inicio,input.feriados,dias.length+10,null,input.diasExtra);
    i=dias.findIndex(x=>x>=s);return i+1};
-  const dataDe=i=>{while(dias.length<i)dias=calendario(cfg.inicio,input.feriados,dias.length+10,null);return dias[i-1]};
+  const dataDe=i=>{while(dias.length<i)dias=calendario(cfg.inicio,input.feriados,dias.length+10,null,input.diasExtra);return dias[i-1]};
+   // produção pode ser em fim de semana (dia extra); faturamento vai para o próximo dia que não seja sábado/domingo
+   const diaFat=i=>{while(i>0&&fimDeSemana(dataDe(i)))i++;return i};
   const pintaPrio=(pedido,cliente)=>prioridade.some(x=>x===pedido||up(cliente).includes(up(x)));
 
   // linhas da programação
@@ -101,7 +107,8 @@
    l.tecnico=l.pintadoKg>=0.5?Math.ceil(l.fimPint-1e-9)+1:l.dia+cfg.dNatural;
    if(l.pintadoKg>=0.5)l.pintaEm=Math.ceil(l.fimPint-1e-9);
   });
-  // lançado depois da coleta da carteira, em dias que já passaram: a carteira ainda não desconta essa produção, então abate o saldo (não entra no cálculo de faturamento)
+   linhas.forEach(l=>{if(l.tecnico)l.tecnico=diaFat(l.tecnico)});filas.forEach(f=>{f.tecnico=diaFat(f.tecnico)});
+   // lançado depois da coleta da carteira, em dias que já passaram: a carteira ainda não desconta essa produção, então abate o saldo (não entra no cálculo de faturamento)
   const extra=new Map();for(const x of input.jaProgramado||[]){const k=String(x.pedido).trim(),o=extra.get(k)||{p7:0,p4:0};o.p7+=num(x.p7);o.p4+=num(x.p4);extra.set(k,o)}
   const progPedido=new Map();linhas.forEach(l=>progPedido.set(l.pedido,(progPedido.get(l.pedido)||0)+l.total));
   extra.forEach((o,k)=>progPedido.set(k,(progPedido.get(k)||0)+o.p7+o.p4));
@@ -117,7 +124,7 @@
   });
   filas.forEach(f=>{
    if(f.faturarEm){f.faturaDia=Math.max(1,idx(f.faturarEm));f.regra='DATA MANUAL';return}
-   if(f.fila==='FATURAMENTO HOJE'){f.faturaDia=1;f.regra='OK';return}
+   if(f.fila==='FATURAMENTO HOJE'){f.faturaDia=f.tecnico;f.regra='OK';return}
    if(f.agrupa){f.faturaDia=Math.max(f.tecnico,maxTec(linhas,x=>x.cliente===f.cliente),maxTec(filasP,x=>x.cliente===f.cliente));f.regra='AGRUPADO CLIENTE';return}
    if(!f.pedido){f.faturaDia=f.tecnico;f.regra='OK';return}
    const saldo=ped.get(f.pedido)?.saldo||0;
@@ -217,7 +224,7 @@
   const carteiraEm=dataIso(origem.carteira_em||prog.carteira_em||(fonteItens==='carteira_atual'?d.resumo_diario?.carteira_atual?.atualizado_em:null));
   const carteira=itens.map(x=>({pedido:x.pedido,cliente:x.cliente,kg:x.kg,prensa:x.prensa,entrega:x.entrega,cor:up(x.cor||x.beneficiamento||'NT')||'NT',
    natural:x.pintura!==undefined?!x.pintura:up(x.cor||x.beneficiamento||'NT')==='NT'}));
-  const feriados=[...new Set([...(prog.feriados||[]),...(reu.feriados||[]),...recesso(prog.recesso)])];
+  const feriados=[...new Set([...(prog.feriados||[]),...(reu.feriados||[]),...recesso(prog.recesso)])].filter(x=>!DIAS_EXTRA.includes(String(x).slice(0,10)));
   const mapa={'FILA DE EMBALAGEM':'EMBALAGEM','FILA DE PINTURA':'PINTURA','EMBALADO EM ESTOQUE':'EMBALADO','FATURAMENTO PREVISTO':'FATURAMENTO HOJE'};
   const nm=x=>up(String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')).replace(/[^A-Z0-9]+/g,' ').trim();
   const mesmo=(a,b)=>{a=nm(a);b=nm(b);return !!a&&!!b&&(a===b||a.startsWith(b+' ')||b.startsWith(a+' '))};
@@ -238,7 +245,7 @@
    if(pint>=1){if(base.kg-pint>=1)filas.push({...base,kg:base.kg-pint});filas.push({...base,kg:pint,pintado:true})}else filas.push(base)}
   const hoje=manual.inicio||prog.inicio||new Date().toISOString().slice(0,10);
   return {parametros:{inicio:hoje,ultimoDiaFaturamento:manual.ultimoDiaFaturamento||fimDoMes(hoje),diasMin:15,dNatural:1,fator,...caps},
-   carteira,feriados,filas,programacao:manual.programacao||[],agrupados:manual.agrupados||AGRUPADOS_PADRAO,retirados:manual.retirados||[],
+    carteira,feriados,diasExtra:DIAS_EXTRA,filas,programacao:manual.programacao||[],agrupados:manual.agrupados||AGRUPADOS_PADRAO,retirados:manual.retirados||[],
    foraCarteira:manual.foraCarteira||{},prioridadePintura:manual.prioridadePintura||[],
    jaProgramado:carteiraEm?(manual.programacaoAnterior||[]).filter(x=>String(x.dia)>=carteiraEm):[],
    carteiraInfo:{fonte:fonteItens,em:carteiraEm,texto:origem.carteira_em||null,rotulo:origem.fonte||null,itens:itens.length}};
@@ -247,6 +254,6 @@
  function fimDoMes(d){const t=new Date(parse(d));return iso(Date.UTC(t.getUTCFullYear(),t.getUTCMonth()+1,0))}
  const AGRUPADOS_PADRAO=['AELSON TAVARES','TRUCKVAN','AUTOMETAL','LOJA DO VIDRACEIRO','BRASIL DE RONDONIA','PRONTO ALUMINIO'];
 
- const api={calcular,calendario,daPublicacao,capacidades,AGRUPADOS_PADRAO};
+ const api={DIAS_EXTRA,calcular,calendario,daPublicacao,capacidades,AGRUPADOS_PADRAO};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.previaFaturamento=api;
 })(typeof self!=='undefined'?self:this);
