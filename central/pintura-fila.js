@@ -6,6 +6,7 @@
    - Cada dia: primeiro entram as células digitadas (ajuste manual, ficam travadas); o resto da capacidade vai, nesta ordem, para
      ordem manual da fila (pinturaOrdem, linhas movidas pelo Edvaldo) > prioridade (lista "prioridade na pintura" / prioridade da fila) > entrega mais antiga > cliente > cor, só com o que já está liberado.
    - Dentro da linha o material sai na ordem em que foi liberado; o dia em que cada lote termina de pintar vai para a prévia de faturamento.
+   - Capacidade por dia = CARGA VS CAPACIDADE publicada (cap_data.Pintura: 405 kg/h × 24 h seg-sáb até 16/12, domingo 0).
    - Pintura parada no recesso (2026: pinta até 16/12, volta em 04/01/2027).
    Funções puras: `montar` lê a publicação + o resultado da prévia; `distribuir` faz a conta. */
 (function(root){
@@ -21,7 +22,8 @@
     dias: ['AAAA-MM-DD',...]; manual: {key:{data:kg}} */
  function distribuir(rows,dias,cap,manual,parada,ordemManual){
   const N=dias.length,par=parada||PARADA_PADRAO;
-  const capDia=dias.map(d=>par.some(([a,b])=>d>=a&&d<=b)?0:cap);
+  // cap: kg/dia fixo ou função (dia → kg/dia), ex.: capacidade da CARGA VS CAPACIDADE por dia (domingo 0)
+  const capDia=dias.map(d=>par.some(([a,b])=>d>=a&&d<=b)?0:Math.max(0,num(typeof cap==='function'?cap(d):cap)));
   rows=rows.map(r=>({...r,lotes:r.lotes.map(l=>({...l,resta:l.kg,fim:null})).sort((a,b)=>a.libera-b.libera),aloc:new Array(N).fill(0),aprog:new Array(N).fill(0),man:new Array(N).fill(false),acima:new Array(N).fill(false)}));
   // ordem manual: linhas listadas vêm primeiro, na sequência escolhida; as demais (novas) depois, pela regra automática
   const pos=new Map((ordemManual||[]).map((k,i)=>[k,i])),po=r=>pos.has(r.key)?pos.get(r.key):1e9;
@@ -105,7 +107,13 @@
   for(const k of remSet)if(!removidas.some(x=>x.key===k)){const c=k.lastIndexOf('|');removidas.push({key:k,cliente:k.slice(0,c),cor:k.slice(c+1),kg:0})}
   if(semCor)aviso.push('A publicação ainda não traz a fila de pintura por cor: a cor de '+semCor+' cliente(s) foi estimada pelos itens pintados da carteira.');
   if(semEmb)aviso.push('A publicação ainda não traz o perfil pintado da fila de embalagem: ele entra na pintura só quando chegar à fila de pintura.');
-  const res=distribuir(rows.filter(o=>o.lotes.some(l=>l.kg>=0.5)),dias,num(r.parametros?.cap?.Pintura)||9000,manual.pinturaManual||{},manual.pinturaParada,manual.pinturaOrdem);
+  // 03/12/2026 (Edvaldo): capacidade da pintura = a da CARGA VS CAPACIDADE publicada (405 kg/h = 90% do nominal; 2 × 12 h de segunda a sábado até 16/12,
+  // domingo parado). Dia sem valor publicado (janeiro): kg/h da Carga vs Capacidade × 20 h; sem publicação, a capacidade da prévia.
+  const cvc=d.resumo_diario?.capacidade,porDia=cvc?.cap_data?.Pintura||{},capPrev=num(r.parametros?.cap?.Pintura)||9000;
+  const kgh=num(cvc?.linhas?.Pintura?.kgh_usado),capFora=kgh>0?kgh*20:capPrev; // fora do período publicado: regra normal 2 × 10 h
+  const capFn=dt=>porDia[dt]!==undefined?num(porDia[dt]):capFora;
+  const res=distribuir(rows.filter(o=>o.lotes.some(l=>l.kg>=0.5)),dias,capFn,manual.pinturaManual||{},manual.pinturaParada,manual.pinturaOrdem);
+  res.capRef=Math.max(0,...res.capDia)||capPrev;res.fonteCap=Object.keys(porDia).length?'Carga vs Capacidade':'prévia';
   res.ordemManual=(manual.pinturaOrdem||[]).length>0;res.aviso=aviso;res.removidas=removidas;res.tirar=tirar;return res;
  }
 
