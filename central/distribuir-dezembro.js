@@ -143,7 +143,7 @@
     }
     jan=Math.max(jan,q[pr]-aloc.reduce((s,a)=>s+a.v,0));
     for(const a of aloc){add(uso[pr],a.d,a.v);add(usoT,pr+a.d+a.t,a.v);
-     const v=Math.round(a.v);if(v<1)continue;
+     const v=Math.ceil(a.v-1e-6);if(v<1)continue;
      linhas.push({dia:a.d,turno:a.t,pedido:p.pedido,p7:pr==='P7'?v:0,p4:pr==='P4'?v:0});
      r[pr]+=v;if(!r.ini||a.d<r.ini)r.ini=a.d;if(!r.fim||a.d>r.fim)r.fim=a.d}
     usado.set(p.pedido+'|'+pr,(usado.get(p.pedido+'|'+pr)||0)+q[pr]);

@@ -27,7 +27,8 @@
   rows=rows.map(r=>({...r,lotes:r.lotes.map(l=>({...l,resta:l.kg,fim:null})).sort((a,b)=>a.libera-b.libera),aloc:new Array(N).fill(0),aprog:new Array(N).fill(0),man:new Array(N).fill(false),acima:new Array(N).fill(false)}));
   // ordem manual: linhas listadas vêm primeiro, na sequência escolhida; as demais (novas) depois, pela regra automática
   const pos=new Map((ordemManual||[]).map((k,i)=>[k,i])),po=r=>pos.has(r.key)?pos.get(r.key):1e9;
-  const ordem=rows.slice().sort((a,b)=>po(a)-po(b)||a.prio-b.prio||String(a.entrega||'9').localeCompare(String(b.entrega||'9'))||a.cliente.localeCompare(b.cliente)||a.cor.localeCompare(b.cor));
+  // 03/12/2026 (Edvaldo, caso Britos): material da fila de pintura com data de faturamento combinada pinta primeiro, pela data, antes da ordem manual
+  const ordem=rows.slice().sort((a,b)=>String(a.urg||'9').localeCompare(String(b.urg||'9'))||po(a)-po(b)||a.prio-b.prio||String(a.entrega||'9').localeCompare(String(b.entrega||'9'))||a.cliente.localeCompare(b.cliente)||a.cor.localeCompare(b.cor));
   const liberado=(r,j)=>r.lotes.filter(l=>l.libera<=j).reduce((s,l)=>s+l.resta,0);
   const tira=(r,j,kg)=>{let f=kg;for(const l of r.lotes){if(f<=1e-6)break;if(l.resta<=1e-6)continue;const x=Math.min(l.resta,f);l.resta-=x;f-=x;if(l.origem==='PROGRAMAÇÃO')r.aprog[j-1]+=x;if(l.resta<=1e-6){l.resta=0;l.fim=j}}return kg-f};
   const usado=new Array(N).fill(0),entrada=new Array(N).fill(0),entradaProg=new Array(N).fill(0);
@@ -97,7 +98,9 @@
   }
   rows.forEach(o=>{const e=entregaCor(o.cliente,o.cor);if(e&&(!o.entrega||e<o.entrega))o.entrega=e;
    const pf=num(manual.prioridadeFila?.[o.cliente])||0,lst=prio.some(x=>[...o.pedidos].includes(x)||up(o.cliente).includes(up(x)));
-   o.prio=lst?0:pf>0?pf:99;o.pedidos=[...o.pedidos]});
+   o.prio=lst?0:pf>0?pf:99;o.pedidos=[...o.pedidos];
+   const fm=(input.filas||[]).filter(f=>f.fila==='PINTURA'&&f.faturarEm&&mesmo(f.cliente,o.cliente)).map(f=>String(f.faturarEm).slice(0,10)).sort()[0];
+   if(fm&&o.lotes.some(l=>l.origem==='FILA'))o.urg=fm});
   // linhas removidas pelo Edvaldo (ex.: cliente que não existe mais): sai o material já produzido (fila + embalagem);
   // o que estiver programado na extrusão continua (tirar na programação). O kg tirado volta para a prévia, que deixa de contar.
   const remSet=new Set(manual.pinturaRemovidas||[]),removidas=[],tirar={fila:{},embalagem:{}};
