@@ -59,10 +59,11 @@
   const ped=new Map();
   for(const c of input.carteira||[]){
    const p=String(c.pedido??'').trim(),kg=num(c.kg);if(!p||kg<=0)continue;
-   const o=ped.get(p)||{pedido:p,cliente:c.cliente||'',entrega:null,saldo:0,P7:0,P4:0,natP7:0,natP4:0,nat:0};
+   const o=ped.get(p)||{pedido:p,cliente:c.cliente||'',entrega:null,saldo:0,P7:0,P4:0,natP7:0,natP4:0,nat:0,prod:0,cores:new Set(),itens:[]};
    const pr=c.prensa==='P7'||c.prensa==='P4'?c.prensa:'';
    o.saldo+=kg;if(pr){o[pr]+=kg;if(c.natural)o['nat'+pr]+=kg}if(c.natural)o.nat+=kg;
    if(c.entrega&&(!o.entrega||String(c.entrega)<o.entrega))o.entrega=String(c.entrega).slice(0,10);
+   o.prod+=num(c.produzido);o.cores.add(c.natural?'NT':up(c.cor||'')||'COR');if(num(c.item)>0)o.itens.push(num(c.item));
    if(!o.cliente)o.cliente=c.cliente||'';ped.set(p,o);
   }
   // calendário: programação + 15 dias úteis (estende se algo faturar depois)
@@ -91,7 +92,7 @@
   });
   // filas atuais
   const filas=(input.filas||[]).filter(f=>f.fila&&num(f.kg)>0).map((f,ordem)=>({ordem,fila:up(f.fila),cliente:f.cliente||'',
-   pedido:f.pedido?String(f.pedido).trim():'',kg:num(f.kg),prioridade:num(f.prioridade)||99,faturarEm:f.faturarEm?String(f.faturarEm).slice(0,10):null,pintado:!!f.pintado}));
+   pedido:f.pedido?String(f.pedido).trim():'',kg:num(f.kg),prioridade:num(f.prioridade)||99,faturarEm:f.faturarEm?String(f.faturarEm).slice(0,10):null,pintado:!!f.pintado,cores:Array.isArray(f.cores)?f.cores.map(up):null}));
   filas.forEach(f=>f.agrupa=contains(f.cliente,agrupados));
   // fila de pintura atual
   // input.pintura (painel FILA DA PINTURA, 27/11/2026): dia em que cada lote termina de pintar, com ajuste manual; sem ele, ordem de chegada
@@ -124,6 +125,15 @@
   extra.forEach((o,k)=>progPedido.set(k,(progPedido.get(k)||0)+o.p7+o.p4));
   const maxTec=(arr,f)=>arr.filter(f).reduce((m,x)=>Math.max(m,x.tecnico||0),0);
   const filasP=filas.filter(f=>f.fila!=='FATURAMENTO HOJE');
+  // 03/12/2026 (Edvaldo, caso Ecológico): material da fila sem nº de pedido é parte de um pedido do cliente que JÁ COMEÇOU a ser produzido
+  // (tem produzido > 0 ou itens já saíram da carteira) e ainda tem saldo programado na Montar programação, da mesma cor (ou natural).
+  // Esse material só fatura quando o pedido terminar: extrusão programada + pintura. Pedido do cliente que não está programado não segura a fila.
+  // "Itens já saíram da carteira" (numeração com buraco) só conta quando é o único pedido aberto do cliente naquela cor (sem dúvida de qual pedido é o material).
+  const temBuraco=o=>{const it=[...new Set(o.itens)].sort((a,b)=>a-b);return it.length>0&&it[it.length-1]>it.length};
+  filas.forEach(f=>{if(f.pedido||f.faturarEm||f.fila==='FATURAMENTO HOJE'||!f.cores||!f.cores.length)return;
+   const abertos=[...ped.values()].filter(o=>o.saldo>1&&!fora.has(o.pedido)&&mesmoNome(o.cliente,f.cliente)&&f.cores.some(c=>c==='*'||o.cores.has(c)));
+   f.vinc=abertos.filter(o=>(progPedido.get(o.pedido)||0)>0&&(o.prod>0||(abertos.length===1&&temBuraco(o)))).map(o=>o.pedido);
+   if(!f.vinc.length)delete f.vinc});
   linhas.forEach(l=>{
    if(l.total<=0){l.faturaDia=null;return}
    if(l.faturarEm){l.faturaDia=Math.max(1,idx(l.faturarEm));l.regra='DATA MANUAL';return}
@@ -138,12 +148,21 @@
    if(f.agrupa){f.faturaDia=Math.max(f.tecnico,maxTec(linhas,x=>x.cliente===f.cliente),maxTec(filasP,x=>x.cliente===f.cliente));f.regra='AGRUPADO CLIENTE';return}
    // 03/12/2026 (Edvaldo): material do mesmo cliente nas filas (embalado + embalagem + pintura) fatura junto, nunca quebrado:
    // vai na última data técnica do cliente entre as filas sem pedido (ex.: MGM com parte ainda na pintura só fatura quando terminar de pintar)
-   if(!f.pedido){const mesmoCli=x=>!x.pedido&&!x.faturarEm&&mesmoNome(x.cliente,f.cliente);f.faturaDia=Math.max(f.tecnico,maxTec(filasP,mesmoCli));f.regra=f.faturaDia>f.tecnico?'CLIENTE JUNTO':'OK';return}
+   if(!f.pedido){f.junto=true;return}
    const saldo=ped.get(f.pedido)?.saldo||0;
    if(saldo<=1){f.faturaDia=Math.max(f.tecnico,maxTec(filasP,x=>x.pedido===f.pedido));f.regra='OK';return}
    if((progPedido.get(f.pedido)||0)>=saldo-1){f.faturaDia=Math.max(f.tecnico,maxTec(linhas,x=>x.pedido===f.pedido),maxTec(filasP,x=>x.pedido===f.pedido));f.regra='FIM DO PEDIDO';return}
    f.faturaDia=null;f.regra='AGUARDA 100%';
   });
+  // filas sem pedido: data-base de cada uma (espera o pedido vinculado terminar) e depois o cliente todo junto na última data
+  const baseFila=f=>{if(!f.vinc)return f.tecnico;let b=f.tecnico;for(const p of f.vinc){const saldo=ped.get(p).saldo;if((progPedido.get(p)||0)<saldo-1)return null;
+   b=Math.max(b,maxTec(linhas,x=>x.pedido===p&&x.total>0))}return b};
+  filas.filter(f=>f.junto).forEach(f=>{f.base=baseFila(f)});
+  const grupos=[];filas.filter(f=>f.junto).forEach(f=>{const g=grupos.find(g=>mesmoNome(g[0].cliente,f.cliente));if(g)g.push(f);else grupos.push([f])});
+  grupos.forEach(g=>{const aguarda=g.some(f=>f.base===null),dia=aguarda?null:Math.max(...g.map(f=>f.base)),vinc=new Set(g.flatMap(f=>f.vinc||[]));
+   g.forEach(f=>{delete f.junto;if(aguarda){f.faturaDia=null;f.regra='AGUARDA 100%';f.falta=0;return}f.faturaDia=dia;f.regra=f.vinc?'FIM DO PEDIDO':dia>f.tecnico?'CLIENTE JUNTO':'OK'});
+   // as linhas do pedido vinculado também esperam o material das filas (fatura tudo junto)
+   if(!aguarda&&vinc.size)linhas.forEach(l=>{if(vinc.has(l.pedido)&&l.faturaDia&&l.regra!=='DATA MANUAL'&&l.faturaDia<dia){l.faturaDia=dia;l.regra='FIM DO PEDIDO'}})});
   // datas e alertas
   const ultimo=cfg.ultimoDiaFaturamento?String(cfg.ultimoDiaFaturamento).slice(0,10):null;
   const maxDia=Math.max(dias.length,...linhas.map(l=>l.faturaDia||0),...filas.map(f=>f.faturaDia||0),...linhas.map(l=>l.pintaEm||0));
@@ -240,7 +259,7 @@
   const itens=fonteItens==='programacao_origem'?origem.itens:fonteItens==='programacao'?prog.itens:(d.resumo_diario?.carteira_atual?.itens||[]);
   const dataIso=t=>{t=String(t||'');let m=t.match(/(\d{4})-(\d{2})-(\d{2})/);if(m)return m[1]+'-'+m[2]+'-'+m[3];m=t.match(/(\d{2})\/(\d{2})\/(\d{4})/);return m?m[3]+'-'+m[2]+'-'+m[1]:null};
   const carteiraEm=dataIso(origem.carteira_em||prog.carteira_em||(fonteItens==='carteira_atual'?d.resumo_diario?.carteira_atual?.atualizado_em:null));
-  const carteira=itens.map(x=>({pedido:x.pedido,cliente:x.cliente,kg:x.kg,prensa:x.prensa,entrega:x.entrega,cor:up(x.cor||x.beneficiamento||'NT')||'NT',
+  const carteira=itens.map(x=>({pedido:x.pedido,item:x.item,produzido:num(x.produzido),cliente:x.cliente,kg:x.kg,prensa:x.prensa,entrega:x.entrega,cor:up(x.cor||x.beneficiamento||'NT')||'NT',
    natural:x.pintura!==undefined?!x.pintura:up(x.cor||x.beneficiamento||'NT')==='NT'}));
   const feriados=[...new Set([...(prog.feriados||[]),...(reu.feriados||[]),...recesso(prog.recesso)])].filter(x=>!DIAS_EXTRA.includes(String(x).slice(0,10)));
   const mapa={'FILA DE EMBALAGEM':'EMBALAGEM','FILA DE PINTURA':'PINTURA','EMBALADO EM ESTOQUE':'EMBALADO','FATURAMENTO PREVISTO':'FATURAMENTO HOJE'};
@@ -263,7 +282,10 @@
     faturarEm:dataExata(fila,q.cliente)||(fila!=='FATURAMENTO HOJE'?dataHerdada(q.cliente):undefined)||dataFatHoje(q.cliente)};
    // 27/11/2026: perfil pintado da fila de embalagem (quando o robô publica cores_pintura) vira linha própria: fatura depois da pintura
    const pint=fila==='EMBALAGEM'&&q.cores_pintura&&typeof q.cores_pintura==='object'?Math.min(base.kg,Object.values(q.cores_pintura).reduce((s,v)=>s+Math.max(0,num(v)),0)):0;
-   if(pint>=1){if(base.kg-pint>=1)filas.push({...base,kg:base.kg-pint});filas.push({...base,kg:pint,pintado:true})}else filas.push(base)}
+   // cores do material (liga a fila ao pedido iniciado da mesma cor); embalado já está pronto e pode ser de qualquer cor
+   const ks=o=>o&&typeof o==='object'?Object.keys(o).filter(k=>num(o[k])>0).map(up):[];
+   base.cores=fila==='PINTURA'?ks(q.cores):fila==='EMBALADO'?['*']:fila==='EMBALAGEM'?['NT']:[];
+   if(pint>=1){if(base.kg-pint>=1)filas.push({...base,kg:base.kg-pint});filas.push({...base,kg:pint,pintado:true,cores:ks(q.cores_pintura)})}else filas.push(base)}
   const hoje=manual.inicio||prog.inicio||new Date().toISOString().slice(0,10);
   return {parametros:{inicio:hoje,ultimoDiaFaturamento:(manual.ultimoDiaFaturamento&&String(manual.ultimoDiaFaturamento).slice(0,10)>=hoje?manual.ultimoDiaFaturamento:fimDoMes(hoje))/* 03/12/2026: último dia gravado que já passou (ex.: 30/11) vale o fim do mês corrente */,diasMin:15,dNatural:1,fator,...caps},
     carteira,feriados,diasExtra:DIAS_EXTRA,filas,programacao:manual.programacao||[],agrupados:manual.agrupados||AGRUPADOS_PADRAO,retirados:manual.retirados||[],
