@@ -283,7 +283,9 @@
   // dias que vieram da planilha importada ficam com o previsto da planilha (referência) até o fim do período dela
   const daPlanilha=new Set(D.previstoPlanilha||[]);
   // 03/12/2026: hoje só fica congelado se o previsto gravado tem algo; gravado vazio volta a mostrar o cálculo (FATURAMENTO PREVISTO da conciliação + programação)
-  const congelado=dt=>dt<hoje||(dt===hoje&&Array.isArray(prevGravado[dt])&&prevGravado[dt].length>0)||(daPlanilha.has(dt)&&Array.isArray(prevGravado[dt]));
+  // conciliação de hoje publicada: hoje sempre mostra o previsto do dia dela (nunca o gravado antes)
+  const concHoje=!!input.hojeConciliacao;
+  const congelado=dt=>dt<hoje||(dt===hoje&&!concHoje&&Array.isArray(prevGravado[dt])&&prevGravado[dt].length>0)||(daPlanilha.has(dt)&&Array.isArray(prevGravado[dt])&&!(dt===hoje&&concHoje));
   const prevDe=dt=>congelado(dt)?porCliente(prevGravado[dt]||[]):porCliente(calc.get(dt)?.faturamentoItens||[]);
   const semana=(ini,titulo)=>{
    const ds=[0,1,2,3,4].map(i=>soma(ini,i));
@@ -546,10 +548,11 @@
     if(perdidas>=5&&!confirm('Atenção: esta gravação remove '+perdidas+' linha(s) de programação de hoje em diante ('+pub0.length+' publicadas, '+novas.length+' agora). Deseja gravar mesmo assim?'))return}
    const fixo=new Set(D.previstoPlanilha||[]);
    const prev={};for(const [k,v]of Object.entries(D.previsto||{}))if((k<=hoje||fixo.has(k))&&k>=soma(s1,-35))prev[k]=v;
-   for(const x of r.dias)if(!fixo.has(x.data)&&(x.data>hoje||(x.data===hoje&&!(prev[hoje]||[]).length))&&x.data<=soma(s1,25))prev[x.data]=porCliente(x.faturamentoItens).map(i=>({cliente:i.cliente,kg:Math.round(i.kg)}));
+   const hojeNovo=!!input.hojeConciliacao;
+   for(const x of r.dias)if((!fixo.has(x.data)||(x.data===hoje&&hojeNovo))&&(x.data>hoje||(x.data===hoje&&(hojeNovo||!(prev[hoje]||[]).length)))&&x.data<=soma(s1,25))prev[x.data]=porCliente(x.faturamentoItens).map(i=>({cliente:i.cliente,kg:Math.round(i.kg)}));
    // por pedido: alimenta o quadro "faturamento do dia" de MATERIAIS FATURADOS
    const ped={};for(const [k,v]of Object.entries(D.pedidosDia||{}))if((k<=hoje||fixo.has(k))&&k>=soma(s1,-35))ped[k]=v;
-   for(const x of r.dias)if(!fixo.has(x.data)&&(x.data>hoje||(x.data===hoje&&!(ped[hoje]||[]).length))&&x.data<=soma(s1,25)){const a=porPedido(x.faturamentoItens);if(a.length)ped[x.data]=a}
+   for(const x of r.dias)if((!fixo.has(x.data)||(x.data===hoje&&hojeNovo))&&(x.data>hoje||(x.data===hoje&&(hojeNovo||!(ped[hoje]||[]).length)))&&x.data<=soma(s1,25)){const a=porPedido(x.faturamentoItens);if(a.length)ped[x.data]=a}
    const body={action:'previa',previa:{...structuredClone(draft),previsto:prev,pedidosDia:ped},obs};const ok=await save(body);if(ok){draft=null;draftOf=null;dirty=false;savedAt=Date.now();limparGuardado();novaPubAviso=false;if(window.centralMenu?.loaded)window.centralMenu.loaded();else{host.innerHTML='<p id="cv-status" role="status"></p>';render(host,ctx,u,modo)}}};
   if(owner){host.querySelector('#pv-save').onclick=salvar;host.querySelector('#pv-save-top').onclick=salvar}
  }
