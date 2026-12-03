@@ -46,7 +46,7 @@ fechamento (`127.0.0.1:8770`), além da planilha Master (abas `B03 CART`, `0.PAR
 Começou na aba MONTAR PROGRAMAÇÃO e deve ser replicado nas outras abas.
 - **P7 = azul forte**, **P4 = azul claro**, **PINTURA = branco** (borda cinza, texto escuro). Tokens e classes em `central/padrao-maquinas.css` (`--maq-p7`, `--maq-p4`, `--maq-pint*`, `.maq.p7/.p4/.pint`). Não criar outra cor por máquina.
 - Azul fica reservado para máquina: turnos (Dia/Noite) e quadros gerais usam cinza/neutro; status usa verde/amarelo/vermelho.
-- Em MONTAR PROGRAMAÇÃO a FILA DA PINTURA fica abaixo do painel de programação das prensas.
+- Ordem em MONTAR PROGRAMAÇÃO: quadro CONSULTAR E PROGRAMAR PEDIDO no topo do dia (verde-petróleo #0F766E, cor de ação, fora das cores de máquina) › medidores › turnos › FILA DA PINTURA sempre aberta › SUGESTÕES › demais quadros recolhidos.
 
 ## Como trabalhar aqui
 - Responder e escrever textos da interface em português do Brasil, mantendo acentuação UTF-8.
