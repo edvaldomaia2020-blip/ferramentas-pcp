@@ -188,7 +188,7 @@
 .pvx .pleg .lg.lsug{background:#ECEFF3}.pvx .pleg .lg.ltp{background:#fff;border-color:#B8C0CA}.pvx .pleg .lg.ltm{background:linear-gradient(135deg,#ECEFF3 50%,#fff 50%)}.pvx table.pg .pgx{color:var(--sub)}`;
  document.head.append(css);
  const anoOk=v=>/^20[2-9]\d-\d{2}-\d{2}$/.test(String(v||''));
- let draft=null,draftOf=null,dirty=false,savedAt=null,novaPubAviso=false,recuperadoEm=null,selDia=null,abertoOrig=false,abertoPint=false,abertoSug=false,abertoDist=false,distAnt=true;
+ let draft=null,draftOf=null,dirty=false,savedAt=null,novaPubAviso=false,recuperadoEm=null,selDia=null,abertoOrig=false,abertoPint=false,abertoSug=false,abertoDist=false,distAnt=true,abertoS1=true;
  const LS_KEY='pcp.pvdraft.v1';
  const guardar=()=>{try{localStorage.setItem(LS_KEY,JSON.stringify({draft,dirty:true,at:Date.now()}))}catch(e){}};
  const limparGuardado=()=>{try{localStorage.removeItem(LS_KEY)}catch(e){}};
@@ -282,7 +282,8 @@
   const soma=(s,n)=>{const t=new Date(s+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
   // dias que vieram da planilha importada ficam com o previsto da planilha (referência) até o fim do período dela
   const daPlanilha=new Set(D.previstoPlanilha||[]);
-  const congelado=dt=>dt<hoje||(dt===hoje&&Array.isArray(prevGravado[dt]))||(daPlanilha.has(dt)&&Array.isArray(prevGravado[dt]));
+  // 03/12/2026: hoje só fica congelado se o previsto gravado tem algo; gravado vazio volta a mostrar o cálculo (FATURAMENTO PREVISTO da conciliação + programação)
+  const congelado=dt=>dt<hoje||(dt===hoje&&Array.isArray(prevGravado[dt])&&prevGravado[dt].length>0)||(daPlanilha.has(dt)&&Array.isArray(prevGravado[dt]));
   const prevDe=dt=>congelado(dt)?porCliente(prevGravado[dt]||[]):porCliente(calc.get(dt)?.faturamentoItens||[]);
   const semana=(ini,titulo)=>{
    const ds=[0,1,2,3,4].map(i=>soma(ini,i));
@@ -304,7 +305,7 @@
    return '<div class="band">'+titulo+'<span>previsto '+fmt(accP)+' kg'+(accR?' · realizado '+fmt(accR)+' kg':'')+'</span></div><div class="board">'+cols.join('')+'</div>';
   };
   const s1=seg(hoje),s2=soma(s1,7),s3=soma(s1,14);
-  if(!montar)h+=semana(s1,'SEMANA '+br(s1)+' A '+br(soma(s1,4)));
+  if(!montar)h+='<details id="pv-s1"'+(abertoS1?' open':'')+'><summary>SEMANA '+br(s1)+' A '+br(soma(s1,4))+'<span>semana atual · clique para recolher</span></summary><div class="in">'+semana(s1,'SEMANA '+br(s1)+' A '+br(soma(s1,4)))+'</div></details>';
   if(!montar)h+='<details><summary>SEMANA '+br(s2)+' A '+br(soma(s2,4))+'<span>abrir segunda semana</span></summary><div class="in">'+semana(s2,'SEMANA '+br(s2)+' A '+br(soma(s2,4)))+'</div></details>';
   if(!montar)h+='<details><summary>SEMANA '+br(s3)+' A '+br(soma(s3,4))+'<span>abrir terceira semana</span></summary><div class="in">'+semana(s3,'SEMANA '+br(s3)+' A '+br(soma(s3,4)))+'</div></details>';
   h+=montar?'<div class="kpis kpm">'+[['FATURAMENTO PREVISTO','de hoje até '+br(ult),fmt(res.previstoKg)+' kg','kf'],['AGUARDANDO FECHAR 100%','produzido/programado de pedido ainda incompleto',fmt(res.aguardando100Kg)+' kg','ka'],['PEDIDOS · CLIENTES','na programação até '+br(ult),res.pedidos+' · '+res.clientes,'kp']].map(([l,sub,v,c])=>'<div class="kpi '+c+'"><span>'+esc(l)+'</span><b>'+esc(v)+'</b><small>'+esc(sub)+'</small></div>').join('')+'</div>'
@@ -442,6 +443,7 @@
   host.insertAdjacentHTML('beforeend',h);
   host.querySelector('#pv-orig')?.addEventListener('toggle',e=>{abertoOrig=e.target.open});host.querySelector('#pv-sug')?.addEventListener('toggle',e=>{abertoSug=e.target.open});
   host.querySelector('#pv-pint')?.addEventListener('toggle',e=>{abertoPint=e.target.open});
+  host.querySelector('#pv-s1')?.addEventListener('toggle',e=>{abertoS1=e.target.open});
   if(!montar)return;
   const again=()=>{dirty=true;guardar();host.innerHTML='<p id="cv-status" role="status"></p>';render(host,ctx,u,modo)};
   host.querySelector('#pv-dist')?.addEventListener('toggle',e=>{abertoDist=e.target.open});
@@ -544,10 +546,10 @@
     if(perdidas>=5&&!confirm('Atenção: esta gravação remove '+perdidas+' linha(s) de programação de hoje em diante ('+pub0.length+' publicadas, '+novas.length+' agora). Deseja gravar mesmo assim?'))return}
    const fixo=new Set(D.previstoPlanilha||[]);
    const prev={};for(const [k,v]of Object.entries(D.previsto||{}))if((k<=hoje||fixo.has(k))&&k>=soma(s1,-35))prev[k]=v;
-   for(const x of r.dias)if(!fixo.has(x.data)&&(x.data>hoje||(x.data===hoje&&!prev[hoje]))&&x.data<=soma(s1,25))prev[x.data]=porCliente(x.faturamentoItens).map(i=>({cliente:i.cliente,kg:Math.round(i.kg)}));
+   for(const x of r.dias)if(!fixo.has(x.data)&&(x.data>hoje||(x.data===hoje&&!(prev[hoje]||[]).length))&&x.data<=soma(s1,25))prev[x.data]=porCliente(x.faturamentoItens).map(i=>({cliente:i.cliente,kg:Math.round(i.kg)}));
    // por pedido: alimenta o quadro "faturamento do dia" de MATERIAIS FATURADOS
    const ped={};for(const [k,v]of Object.entries(D.pedidosDia||{}))if((k<=hoje||fixo.has(k))&&k>=soma(s1,-35))ped[k]=v;
-   for(const x of r.dias)if(!fixo.has(x.data)&&(x.data>hoje||(x.data===hoje&&!ped[hoje]))&&x.data<=soma(s1,25)){const a=porPedido(x.faturamentoItens);if(a.length)ped[x.data]=a}
+   for(const x of r.dias)if(!fixo.has(x.data)&&(x.data>hoje||(x.data===hoje&&!(ped[hoje]||[]).length))&&x.data<=soma(s1,25)){const a=porPedido(x.faturamentoItens);if(a.length)ped[x.data]=a}
    const body={action:'previa',previa:{...structuredClone(draft),previsto:prev,pedidosDia:ped},obs};const ok=await save(body);if(ok){draft=null;draftOf=null;dirty=false;savedAt=Date.now();limparGuardado();novaPubAviso=false;if(window.centralMenu?.loaded)window.centralMenu.loaded();else{host.innerHTML='<p id="cv-status" role="status"></p>';render(host,ctx,u,modo)}}};
   if(owner){host.querySelector('#pv-save').onclick=salvar;host.querySelector('#pv-save-top').onclick=salvar}
  }
