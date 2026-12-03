@@ -9,6 +9,7 @@
      na ordem: prioridade na pintura (pedido ou cliente) > dia de produção > ordem de lançamento.
      Começa no fim do dia de produção; fatura no dia útil seguinte ao dia em que termina de pintar.
    - Pedido normal só fatura com 100% do saldo programado, tudo junto na data da última produção.
+   - Filas sem número de pedido (embalado, embalagem, pintura) do mesmo cliente faturam juntas, na última data técnica entre elas (03/12/2026).
    - Clientes agrupados faturam tudo junto na última data do cliente (programação + filas).
    - Data manual (FATURAR EM) vence as demais regras. Pedido fora da carteira = natural, sem regra de 100%.
    - Natural/pintado de cada linha: proporção do saldo do pedido na prensa (ou no pedido todo). */
@@ -20,8 +21,16 @@
  const ddmm=s=>s?String(s).slice(8,10)+'/'+String(s).slice(5,7):'';
  const up=s=>String(s??'').toLocaleUpperCase('pt-BR').trim();
  const num=v=>{const n=Number(v);return Number.isFinite(n)?n:0};
+ const nmS=x=>up(String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')).replace(/[^A-Z0-9]+/g,' ').trim();
+ const mesmoNome=(a,b)=>{a=nmS(a);b=nmS(b);return !!a&&!!b&&(a===b||a.startsWith(b+' ')||b.startsWith(a+' '))};
  const contains=(text,list)=>{const t=up(text);return list.some(x=>up(x)&&t.includes(up(x)))};
 
+ // Decisões do Edvaldo no chat em 03/12/2026 (Prévia de faturamento):
+ // - VEPAN: problema comercial, fatura no último dia útil do mês (16/12; recesso a partir de 17/12)
+ // - RODOS 2000: fatura segunda 07/12
+ // - BRITOS INDUSTRIA: fatura o pedido total amanhã 04/12 (embalado + pintura juntos)
+ // - CERTEC: o embalado é parte do pedido 13572, que ainda falta produzir: só fatura quando o pedido fechar 100%
+ const DECISOES_PCP={faturarEmFila:{'*|VEPAN':'2026-12-16','*|RODOS 2000':'2026-12-07','*|BRITOS INDUSTRIA':'2026-12-04'},pedidoFila:{'CERTEC':'13572'}};
  const DIAS_EXTRA=['2026-12-05','2026-12-12','2026-12-16']; // 03/12/2026: domingos 06 e 13/12 parados (segunda a sábado)
  const PERIODO_12H=['2026-12-03','2026-12-16'],HORAS_12H=24; // 03/12/2026 (Edvaldo): 2 turnos de 12 h em P7, P4 e pintura
   const fimDeSemana=s=>{const w=new Date(parse(s)).getUTCDay();return w===0||w===6};
@@ -127,7 +136,9 @@
    if(f.faturarEm){f.faturaDia=Math.max(1,idx(f.faturarEm));f.regra='DATA MANUAL';return}
    if(f.fila==='FATURAMENTO HOJE'){f.faturaDia=f.tecnico;f.regra='OK';return}
    if(f.agrupa){f.faturaDia=Math.max(f.tecnico,maxTec(linhas,x=>x.cliente===f.cliente),maxTec(filasP,x=>x.cliente===f.cliente));f.regra='AGRUPADO CLIENTE';return}
-   if(!f.pedido){f.faturaDia=f.tecnico;f.regra='OK';return}
+   // 03/12/2026 (Edvaldo): material do mesmo cliente nas filas (embalado + embalagem + pintura) fatura junto, nunca quebrado:
+   // vai na última data técnica do cliente entre as filas sem pedido (ex.: MGM com parte ainda na pintura só fatura quando terminar de pintar)
+   if(!f.pedido){const mesmoCli=x=>!x.pedido&&!x.faturarEm&&mesmoNome(x.cliente,f.cliente);f.faturaDia=Math.max(f.tecnico,maxTec(filasP,mesmoCli));f.regra=f.faturaDia>f.tecnico?'CLIENTE JUNTO':'OK';return}
    const saldo=ped.get(f.pedido)?.saldo||0;
    if(saldo<=1){f.faturaDia=Math.max(f.tecnico,maxTec(filasP,x=>x.pedido===f.pedido));f.regra='OK';return}
    if((progPedido.get(f.pedido)||0)>=saldo-1){f.faturaDia=Math.max(f.tecnico,maxTec(linhas,x=>x.pedido===f.pedido),maxTec(filasP,x=>x.pedido===f.pedido));f.regra='FIM DO PEDIDO';return}
@@ -236,6 +247,8 @@
   const nm=x=>up(String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')).replace(/[^A-Z0-9]+/g,' ').trim();
   const mesmo=(a,b)=>{a=nm(a);b=nm(b);return !!a&&!!b&&(a===b||a.startsWith(b+' ')||b.startsWith(a+' '))};
   // data manual da fila: chave exata fila|cliente; a data dada ao cliente em FATURAMENTO HOJE acompanha o material se ele mudar de quadro (ex.: VEPAN foi para EMBALADO)
+  // decisões do PCP pelo chat (valem até o Edvaldo mudar na tela; o que ele gravar vence)
+  manual={...manual,faturarEmFila:{...DECISOES_PCP.faturarEmFila,...(manual.faturarEmFila||{})},pedidoFila:{...DECISOES_PCP.pedidoFila,...(manual.pedidoFila||{})}};
   const fatEm=Object.entries(manual.faturarEmFila||{});
   const dataExata=(fila,cliente)=>manual.faturarEmFila?.[fila+'|'+cliente]||manual.faturarEmFila?.['*|'+cliente];
   const dataFatHoje=cliente=>{const v=fatEm.filter(([k])=>k.startsWith('FATURAMENTO HOJE|')&&mesmo(k.slice(17),cliente)).map(([,v])=>v).sort();return v.length?v[v.length-1]:undefined};
@@ -245,7 +258,8 @@
   const dataHerdada=cliente=>{let best;for(const [c,v]of herdada)if(mesmo(c,cliente)&&(!best||v>best))best=v;return best};
   const filas=[];
   for(const q of d.quadros||[]){if(!mapa[q.quadro]||!(num(q.kg)>0))continue;const fila=mapa[q.quadro];
-   const base={fila,cliente:q.cliente,kg:num(q.kg),prioridade:manual.prioridadeFila?.[q.cliente],
+   const pedFila=Object.entries(manual.pedidoFila||{}).find(([c])=>mesmo(c,q.cliente))?.[1];
+   const base={fila,cliente:q.cliente,kg:num(q.kg),prioridade:manual.prioridadeFila?.[q.cliente],...(pedFila&&fila!=='FATURAMENTO HOJE'?{pedido:String(pedFila)}:{}),
     faturarEm:dataExata(fila,q.cliente)||(fila!=='FATURAMENTO HOJE'?dataHerdada(q.cliente):undefined)||dataFatHoje(q.cliente)};
    // 27/11/2026: perfil pintado da fila de embalagem (quando o robô publica cores_pintura) vira linha própria: fatura depois da pintura
    const pint=fila==='EMBALAGEM'&&q.cores_pintura&&typeof q.cores_pintura==='object'?Math.min(base.kg,Object.values(q.cores_pintura).reduce((s,v)=>s+Math.max(0,num(v)),0)):0;
