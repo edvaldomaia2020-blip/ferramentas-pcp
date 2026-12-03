@@ -220,6 +220,8 @@
   // 03/12 a 16/12/2026: 2 turnos de 12 h (24 h/dia) em P7, P4 e pintura; depois vem o recesso
   if(hoje0>=PERIODO_12H[0]&&hoje0<=PERIODO_12H[1])linhasCap=Object.fromEntries(Object.entries(linhasCap).map(([k,v])=>[k,{...v,horas:HORAS_12H}]));
   const caps=capacidades(linhasCap,fator);
+  // 03/12/2026 (Edvaldo): pintura segue a CARGA VS CAPACIDADE (405 kg/h = 90% do nominal), não os 450 kg/h da planilha
+  {const kp=num(d.resumo_diario?.capacidade?.linhas?.Pintura?.kgh_usado);if(kp>0)caps.capPintura=kp*num(linhasCap.Pintura?.horas||20)}
   // Carteira a produzir da ÚLTIMA atualização: programacao_origem (aba B1 da P.P.C.P., saldo já sem o produzido). A carteira_atual do resumo diário pode ficar congelada
   // em uma data antiga (o robô repassa a anterior quando não envia uma nova), por isso só entra como último recurso.
   const origem=d.programacao_origem||{},lst=x=>Array.isArray(x)&&x.length?x:null;
