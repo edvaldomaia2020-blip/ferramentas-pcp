@@ -290,16 +290,10 @@
    base.cores=fila==='PINTURA'?ks(q.cores):fila==='EMBALADO'?['*']:fila==='EMBALAGEM'?['NT']:[];
    if(pint>=1){if(base.kg-pint>=1)filas.push({...base,kg:base.kg-pint});filas.push({...base,kg:pint,pintado:true,cores:ks(q.cores_pintura)})}else filas.push(base)}
   const hoje=manual.inicio||prog.inicio||new Date().toISOString().slice(0,10);
-  // 03/12/2026 (Edvaldo): o faturamento de HOJE é exatamente o previsto do dia da conciliação (previsao_edicao.final, por pedido), quando ela é de hoje.
-  // Substitui o quadro FATURAMENTO PREVISTO (que pode estar mais velho) e nada mais fatura hoje; o mesmo kg sai do embalado/embalagem do cliente para não duplicar.
-  const pe=d.previsao_edicao,concHoje=!!(pe&&String(pe.dia||'').slice(0,10)===hoje&&Array.isArray(pe.final));
-  if(concHoje){
-   for(let i=filas.length-1;i>=0;i--)if(filas[i].fila==='FATURAMENTO HOJE')filas.splice(i,1);
-   for(const x of pe.final){let kg=num(x.kg);if(kg<=0)continue;
-    filas.push({fila:'FATURAMENTO HOJE',cliente:x.cliente||'',kg,pedido:x.pedido?String(x.pedido):undefined,faturarEm:dataExata('FATURAMENTO HOJE',x.cliente)||dataFatHoje(x.cliente)});
-    for(const f of filas){if(kg<=0)break;if(f.fila==='FATURAMENTO HOJE'||f.fila==='PINTURA'||f.pintado||!mesmo(f.cliente,x.cliente))continue;const t=Math.min(f.kg,kg);f.kg-=t;kg-=t}}
-   for(let i=filas.length-1;i>=0;i--)if(filas[i].kg<1)filas.splice(i,1);
-  }
+  // 03/12/2026 (Edvaldo): o faturamento de HOJE é exatamente o quadro FATURAMENTO PREVISTO do painel da conciliação (Visão Geral) publicado hoje,
+  // já com as edições feitas no site (mover embalado para previsto, excluir cliente). Nada mais fatura hoje. A previsão do dia gerada no PC
+  // (previsao_edicao) NÃO é usada: ela é congelada de manhã e não traz as edições do painel.
+  const concHoje=String(d.resumo?.[0]?.data||'').slice(0,10)===hoje&&filas.some(f=>f.fila==='FATURAMENTO HOJE');
   return {parametros:{inicio:hoje,ultimoDiaFaturamento:(manual.ultimoDiaFaturamento&&String(manual.ultimoDiaFaturamento).slice(0,10)>=hoje?manual.ultimoDiaFaturamento:fimDoMes(hoje))/* 03/12/2026: último dia gravado que já passou (ex.: 30/11) vale o fim do mês corrente */,diasMin:15,dNatural:1,fator,...caps},
     carteira,feriados,diasExtra:DIAS_EXTRA,filas,hojeConciliacao:concHoje,programacao:manual.programacao||[],agrupados:manual.agrupados||AGRUPADOS_PADRAO,retirados:manual.retirados||[],
    foraCarteira:manual.foraCarteira||{},prioridadePintura:manual.prioridadePintura||[],
