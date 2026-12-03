@@ -384,7 +384,7 @@
   // DISTRIBUIÇÃO AUTOMÁTICA DE DEZEMBRO (03/12/2026): prioridades do comercial distribuídas dia a dia na capacidade da Carga vs Capacidade
   // lista de prioridades editável (03/12/2026): começa com a da reunião; trocas ficam na programação (D.planoDez) e só gravam com SALVAR
   if(window.distribuirDezembro){try{
-   const capData=d.resumo_diario?.capacidade?.cap_data;
+   const capData=input.capData; // capacidade calculada no site (sem planilha)
    const filaPint=input.filas.filter(f=>f.fila==='PINTURA'||(f.fila==='EMBALAGEM'&&f.pintado)).reduce((s,f)=>s+f.kg,0);
    dist=window.distribuirDezembro.distribuir({capData,hoje,antecipar:distAnt,carteira:input.carteira,filaPintura:filaPint,existentes:D.programacao,plano:planoLista(),substituir:planoTirados()});dist.filaPint=filaPint;
   }catch(e){dist={erro:e.message}}}

@@ -112,11 +112,12 @@
   if(semEmb)aviso.push('A publicação ainda não traz o perfil pintado da fila de embalagem: ele entra na pintura só quando chegar à fila de pintura.');
   // 03/12/2026 (Edvaldo): capacidade da pintura = a da CARGA VS CAPACIDADE publicada (405 kg/h = 90% do nominal; 2 × 12 h de segunda a sábado até 16/12,
   // domingo parado). Dia sem valor publicado (janeiro): kg/h da Carga vs Capacidade × 20 h; sem publicação, a capacidade da prévia.
-  const cvc=d.resumo_diario?.capacidade,porDia=cvc?.cap_data?.Pintura||{},capPrev=num(r.parametros?.cap?.Pintura)||9000;
-  const kgh=num(cvc?.linhas?.Pintura?.kgh_usado),capFora=kgh>0?kgh*20:capPrev; // fora do período publicado: regra normal 2 × 10 h
+  // capacidade calculada no site (input.capData, 450 × 90% = 405 kg/h); fora do período: 405 kg/h × 2 × 10 h
+  const porDia=input.capData?.Pintura||{},capPrev=num(r.parametros?.cap?.Pintura)||9000;
+  const capFora=405*20;
   const capFn=dt=>porDia[dt]!==undefined?num(porDia[dt]):capFora;
   const res=distribuir(rows.filter(o=>o.lotes.some(l=>l.kg>=0.5)),dias,capFn,manual.pinturaManual||{},manual.pinturaParada,manual.pinturaOrdem);
-  res.capRef=Math.max(0,...res.capDia)||capPrev;res.fonteCap=Object.keys(porDia).length?'Carga vs Capacidade':'prévia';
+  res.capRef=Math.max(0,...res.capDia)||capPrev;res.fonteCap=Object.keys(porDia).length?'Carga vs Capacidade (site)':'prévia';
   res.ordemManual=(manual.pinturaOrdem||[]).length>0;res.aviso=aviso;res.removidas=removidas;res.tirar=tirar;return res;
  }
 
