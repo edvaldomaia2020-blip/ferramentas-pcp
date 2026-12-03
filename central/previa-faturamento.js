@@ -2,7 +2,7 @@
    "PRÉVIA DE FATURAMENTO" (aba PROGRAMAÇÃO + FILAS), calculadas no navegador.
    Função pura: recebe carteira, filas e programação; devolve dias, linhas e alertas.
    Regras:
-   - Dias extras de produção (Edvaldo 02/12/2026: 05, 06, 12, 13 e 16/12) entram na programação e na pintura; faturamento não cai em sábado/domingo (vai para o dia útil seguinte).
+   - Dias extras de produção (Edvaldo 03/12/2026: sábados 05 e 12/12 e 16/12; domingo parado) entram na programação e na pintura; faturamento não cai em sábado/domingo (vai para o dia útil seguinte).
    - Dia útil = segunda a sexta fora de feriado/recesso. Calendário com pelo menos `diasMin` dias úteis.
    - Natural fatura no dia útil seguinte ao dia de produção (D+dNatural).
    - Pintado entra na fila da pintura: fila atual primeiro (por prioridade), depois linhas programadas
@@ -22,7 +22,8 @@
  const num=v=>{const n=Number(v);return Number.isFinite(n)?n:0};
  const contains=(text,list)=>{const t=up(text);return list.some(x=>up(x)&&t.includes(up(x)))};
 
- const DIAS_EXTRA=['2026-12-05','2026-12-06','2026-12-12','2026-12-13','2026-12-16'];
+ const DIAS_EXTRA=['2026-12-05','2026-12-12','2026-12-16']; // 03/12/2026: domingos 06 e 13/12 parados (segunda a sábado)
+ const PERIODO_12H=['2026-12-03','2026-12-16'],HORAS_12H=24; // 03/12/2026 (Edvaldo): 2 turnos de 12 h em P7, P4 e pintura
   const fimDeSemana=s=>{const w=new Date(parse(s)).getUTCDay();return w===0||w===6};
   function calendario(inicio,feriados,minDias,ate,extras){
    const ex=new Set(extras||[]);
@@ -214,7 +215,11 @@
   manual=manual||{};
   const prog=d.programacao||{},reu=d.resumo_diario?.reuniao||{};
   const fator=1; // Edvaldo 25/11: na prévia de faturamento NÃO aplicar os 90% (pedidos saem com até 10% de excedente); a Carga vs Capacidade segue com 90%
-  const caps=capacidades(prog.linhas||{P7:{kgh:950,aprov:0.85,horas:20},P4:{kgh:440,aprov:0.85,horas:20},Pintura:{kgh:450,aprov:1,horas:20}},fator);
+  const hoje0=manual.inicio||prog.inicio||new Date().toISOString().slice(0,10);
+  let linhasCap=prog.linhas||{P7:{kgh:950,aprov:0.85,horas:20},P4:{kgh:440,aprov:0.85,horas:20},Pintura:{kgh:450,aprov:1,horas:20}};
+  // 03/12 a 16/12/2026: 2 turnos de 12 h (24 h/dia) em P7, P4 e pintura; depois vem o recesso
+  if(hoje0>=PERIODO_12H[0]&&hoje0<=PERIODO_12H[1])linhasCap=Object.fromEntries(Object.entries(linhasCap).map(([k,v])=>[k,{...v,horas:HORAS_12H}]));
+  const caps=capacidades(linhasCap,fator);
   // Carteira a produzir da ÚLTIMA atualização: programacao_origem (aba B1 da P.P.C.P., saldo já sem o produzido). A carteira_atual do resumo diário pode ficar congelada
   // em uma data antiga (o robô repassa a anterior quando não envia uma nova), por isso só entra como último recurso.
   const origem=d.programacao_origem||{},lst=x=>Array.isArray(x)&&x.length?x:null;
