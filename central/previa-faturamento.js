@@ -31,6 +31,12 @@
  // - BRITOS INDUSTRIA: fatura o pedido total amanhã 04/12 (embalado + pintura juntos)
  // - CERTEC: o embalado é parte do pedido 13572, que ainda falta produzir: só fatura quando o pedido fechar 100%
  const DECISOES_PCP={faturarEmFila:{'*|VEPAN':'2026-12-16','*|RODOS 2000':'2026-12-07','*|BRITOS INDUSTRIA':'2026-12-04'},pedidoFila:{'CERTEC':'13572'}};
+ // feriados nacionais/municipais e recesso coletivo (extrusão até 15/12, pintura até 16/12/2026, volta 04/01/2027) — mantidos no site, sem planilha
+ const FERIADOS_SITE=['2026-11-02','2026-11-15','2026-11-20','2026-12-25','2027-01-01','2027-02-08','2027-02-09','2027-03-26','2027-04-21','2027-05-01','2027-05-27','2027-09-07','2027-10-12','2027-11-02','2027-11-15','2027-11-20','2027-12-25',
+  ...(()=>{const o=[];for(let t=Date.UTC(2026,11,17);t<=Date.UTC(2027,0,3);t+=864e5)o.push(new Date(t).toISOString().slice(0,10));return o})()];
+ // 03/12/2026 (Edvaldo: nada de planilha): capacidade das prensas e da pintura fica no site (antes vinha do PAINEL da P.P.C.P.)
+ // kg/h bruto; líquida = × 85% (prensas); atendimento (Carga vs Capacidade) = × 90%; a Prévia de faturamento usa P7/P4 sem os 90% e pintura a 90%.
+ const CAPACIDADE_SITE={kgh:{P7:950,P4:440,Pintura:450},liquido:0.85,atendimento:0.90,pintura:0.90,inicioRecesso:'2026-12-17'};
  const DIAS_EXTRA=['2026-12-05','2026-12-12','2026-12-16']; // 03/12/2026: domingos 06 e 13/12 parados (segunda a sábado)
  const PERIODO_12H=['2026-12-03','2026-12-16'],HORAS_12H=24; // 03/12/2026 (Edvaldo): 2 turnos de 12 h em P7, P4 e pintura
   const fimDeSemana=s=>{const w=new Date(parse(s)).getUTCDay();return w===0||w===6};
@@ -249,12 +255,12 @@
   const prog=d.programacao||{},reu=d.resumo_diario?.reuniao||{};
   const fator=1; // Edvaldo 25/11: na prévia de faturamento NÃO aplicar os 90% (pedidos saem com até 10% de excedente); a Carga vs Capacidade segue com 90%
   const hoje0=manual.inicio||prog.inicio||new Date().toISOString().slice(0,10);
-  let linhasCap=prog.linhas||{P7:{kgh:950,aprov:0.85,horas:20},P4:{kgh:440,aprov:0.85,horas:20},Pintura:{kgh:450,aprov:1,horas:20}};
+  const K=CAPACIDADE_SITE.kgh;let linhasCap={P7:{kgh:K.P7,aprov:CAPACIDADE_SITE.liquido,horas:20},P4:{kgh:K.P4,aprov:CAPACIDADE_SITE.liquido,horas:20},Pintura:{kgh:K.Pintura,aprov:1,horas:20}};
   // 03/12 a 16/12/2026: 2 turnos de 12 h (24 h/dia) em P7, P4 e pintura; depois vem o recesso
   if(hoje0>=PERIODO_12H[0]&&hoje0<=PERIODO_12H[1])linhasCap=Object.fromEntries(Object.entries(linhasCap).map(([k,v])=>[k,{...v,horas:HORAS_12H}]));
   const caps=capacidades(linhasCap,fator);
   // 03/12/2026 (Edvaldo): pintura segue a CARGA VS CAPACIDADE (405 kg/h = 90% do nominal), não os 450 kg/h da planilha
-  {const kp=num(d.resumo_diario?.capacidade?.linhas?.Pintura?.kgh_usado);if(kp>0)caps.capPintura=kp*num(linhasCap.Pintura?.horas||20)}
+  caps.capPintura=K.Pintura*CAPACIDADE_SITE.pintura*num(linhasCap.Pintura.horas);
   // Carteira a produzir da ÚLTIMA atualização: programacao_origem (aba B1 da P.P.C.P., saldo já sem o produzido). A carteira_atual do resumo diário pode ficar congelada
   // em uma data antiga (o robô repassa a anterior quando não envia uma nova), por isso só entra como último recurso.
   const origem=d.programacao_origem||{},lst=x=>Array.isArray(x)&&x.length?x:null;
@@ -264,7 +270,8 @@
   const carteiraEm=dataIso(origem.carteira_em||prog.carteira_em||(fonteItens==='carteira_atual'?d.resumo_diario?.carteira_atual?.atualizado_em:null));
   const carteira=itens.map(x=>({pedido:x.pedido,item:x.item,produzido:num(x.produzido),cliente:x.cliente,kg:x.kg,prensa:x.prensa,entrega:x.entrega,cor:up(x.cor||x.beneficiamento||'NT')||'NT',
    natural:x.pintura!==undefined?!x.pintura:up(x.cor||x.beneficiamento||'NT')==='NT'}));
-  const feriados=[...new Set([...(prog.feriados||[]),...(reu.feriados||[]),...recesso(prog.recesso)])].filter(x=>!DIAS_EXTRA.includes(String(x).slice(0,10)));
+  // 03/12/2026 (Edvaldo: "não mexo mais na planilha"): feriados e recesso ficam no site (FERIADOS_SITE); os da publicação só somam
+  const feriados=[...new Set([...FERIADOS_SITE,...(prog.feriados||[]),...(reu.feriados||[]),...recesso(prog.recesso)])].filter(x=>!DIAS_EXTRA.includes(String(x).slice(0,10)));
   const mapa={'FILA DE EMBALAGEM':'EMBALAGEM','FILA DE PINTURA':'PINTURA','EMBALADO EM ESTOQUE':'EMBALADO','FATURAMENTO PREVISTO':'FATURAMENTO HOJE'};
   const nm=x=>up(String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')).replace(/[^A-Z0-9]+/g,' ').trim();
   const mesmo=(a,b)=>{a=nm(a);b=nm(b);return !!a&&!!b&&(a===b||a.startsWith(b+' ')||b.startsWith(a+' '))};
@@ -295,11 +302,20 @@
   // (previsao_edicao) NÃO é usada: ela é congelada de manhã e não traz as edições do painel.
   const concHoje=String(d.resumo?.[0]?.data||'').slice(0,10)===hoje&&filas.some(f=>f.fila==='FATURAMENTO HOJE');
   return {parametros:{inicio:hoje,ultimoDiaFaturamento:(manual.ultimoDiaFaturamento&&String(manual.ultimoDiaFaturamento).slice(0,10)>=hoje?manual.ultimoDiaFaturamento:fimDoMes(hoje))/* 03/12/2026: último dia gravado que já passou (ex.: 30/11) vale o fim do mês corrente */,diasMin:15,dNatural:1,fator,...caps},
-    carteira,feriados,diasExtra:DIAS_EXTRA,filas,hojeConciliacao:concHoje,programacao:manual.programacao||[],agrupados:manual.agrupados||AGRUPADOS_PADRAO,retirados:manual.retirados||[],
+    carteira,feriados,diasExtra:DIAS_EXTRA,filas,capData:capData(hoje,feriados),hojeConciliacao:concHoje,programacao:manual.programacao||[],agrupados:manual.agrupados||AGRUPADOS_PADRAO,retirados:manual.retirados||[],
    foraCarteira:manual.foraCarteira||{},prioridadePintura:manual.prioridadePintura||[],
    jaProgramado:carteiraEm?(manual.programacaoAnterior||[]).filter(x=>String(x.dia)>=carteiraEm):[],
    carteiraInfo:{fonte:fonteItens,em:carteiraEm,texto:origem.carteira_em||null,rotulo:origem.fonte||null,itens:itens.length}};
  }
+ // capacidade por dia da Carga vs Capacidade calculada no site: de hoje até a véspera do recesso (ou 30 dias), 2×12 h seg–sáb no período de 12 h,
+ // senão 2×10 h seg–sex; domingo, feriado e recesso 0. P7/P4 = bruto × 85% × 90%; pintura = 450 × 90%.
+ function capData(hoje,feriados){
+  const off=new Set(feriados||[]),C=CAPACIDADE_SITE,out={P7:{},P4:{},Pintura:{}};
+  const fim=hoje<C.inicioRecesso?iso(parse(C.inicioRecesso)-DAY):iso(parse(hoje)+30*DAY);
+  for(let t=parse(hoje);t<=parse(fim);t+=DAY){const dt=iso(t),w=new Date(t).getUTCDay();
+   const h=off.has(dt)?0:(dt>=PERIODO_12H[0]&&dt<=PERIODO_12H[1])?(w===0?0:HORAS_12H):(w===0||w===6?0:20);
+   out.P7[dt]=Math.round(C.kgh.P7*C.liquido*C.atendimento*h*10)/10;out.P4[dt]=Math.round(C.kgh.P4*C.liquido*C.atendimento*h*10)/10;out.Pintura[dt]=Math.round(C.kgh.Pintura*C.pintura*h*10)/10}
+  return out}
  function recesso(r){if(!r||r.length<2)return[];const out=[];for(let t=parse(r[0]);t<=parse(r[1]);t+=DAY)out.push(iso(t));return out}
  function fimDoMes(d){const t=new Date(parse(d));return iso(Date.UTC(t.getUTCFullYear(),t.getUTCMonth()+1,0))}
  const AGRUPADOS_PADRAO=['AELSON TAVARES','TRUCKVAN','AUTOMETAL','LOJA DO VIDRACEIRO','BRASIL DE RONDONIA','PRONTO ALUMINIO'];

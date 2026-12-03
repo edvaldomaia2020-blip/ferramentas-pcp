@@ -281,7 +281,8 @@
   const seg=s=>{const t=new Date(s+'T12:00:00Z');t.setUTCDate(t.getUTCDate()-((t.getUTCDay()+6)%7));return t.toISOString().slice(0,10)};
   const soma=(s,n)=>{const t=new Date(s+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
   // dias que vieram da planilha importada ficam com o previsto da planilha (referência) até o fim do período dela
-  const daPlanilha=new Set(D.previstoPlanilha||[]);
+  // 03/12/2026 (Edvaldo): nada depende mais da planilha; dias que tinham vindo dela deixam de ficar congelados
+  const daPlanilha=new Set();
   // 03/12/2026: hoje só fica congelado se o previsto gravado tem algo; gravado vazio volta a mostrar o cálculo (FATURAMENTO PREVISTO da conciliação + programação)
   // conciliação de hoje publicada: hoje sempre mostra o previsto do dia dela (nunca o gravado antes)
   const concHoje=!!input.hojeConciliacao;
@@ -383,7 +384,7 @@
   // DISTRIBUIÇÃO AUTOMÁTICA DE DEZEMBRO (03/12/2026): prioridades do comercial distribuídas dia a dia na capacidade da Carga vs Capacidade
   // lista de prioridades editável (03/12/2026): começa com a da reunião; trocas ficam na programação (D.planoDez) e só gravam com SALVAR
   if(window.distribuirDezembro){try{
-   const capData=d.resumo_diario?.capacidade?.cap_data;
+   const capData=input.capData; // capacidade calculada no site (sem planilha)
    const filaPint=input.filas.filter(f=>f.fila==='PINTURA'||(f.fila==='EMBALAGEM'&&f.pintado)).reduce((s,f)=>s+f.kg,0);
    dist=window.distribuirDezembro.distribuir({capData,hoje,antecipar:distAnt,carteira:input.carteira,filaPintura:filaPint,existentes:D.programacao,plano:planoLista(),substituir:planoTirados()});dist.filaPint=filaPint;
   }catch(e){dist={erro:e.message}}}
@@ -546,7 +547,7 @@
   const salvar=async()=>{const obs=(host.querySelector('#pv-obs')?.value||'').trim()||('Edição no site às '+hhmm(Date.now()));
    {const pub0=(d._gestao?.previa?.programacao||[]).filter(x=>x.dia>=hoje),novas=D.programacao.filter(x=>x.dia>=hoje),perdidas=pub0.length-novas.length;
     if(perdidas>=5&&!confirm('Atenção: esta gravação remove '+perdidas+' linha(s) de programação de hoje em diante ('+pub0.length+' publicadas, '+novas.length+' agora). Deseja gravar mesmo assim?'))return}
-   const fixo=new Set(D.previstoPlanilha||[]);
+   const fixo=new Set();
    const prev={};for(const [k,v]of Object.entries(D.previsto||{}))if((k<=hoje||fixo.has(k))&&k>=soma(s1,-35))prev[k]=v;
    const hojeNovo=!!input.hojeConciliacao;
    for(const x of r.dias)if((!fixo.has(x.data)||(x.data===hoje&&hojeNovo))&&(x.data>hoje||(x.data===hoje&&(hojeNovo||!(prev[hoje]||[]).length)))&&x.data<=soma(s1,25))prev[x.data]=porCliente(x.faturamentoItens).map(i=>({cliente:i.cliente,kg:Math.round(i.kg)}));
