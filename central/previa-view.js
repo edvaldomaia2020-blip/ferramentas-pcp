@@ -241,6 +241,8 @@
   else if(draftOf!==pub){draftOf=pub;novaPubAviso=true}
   const D=montar?draft:structuredClone(d._gestao?.previa||{});
   D.programacao??=[];D.retirados??=[];D.pinturaManual??={};D.pinturaRemovidas??=[];D.pinturaOrdem??=[];D.agrupados??=P.AGRUPADOS_PADRAO.slice();D.prioridadePintura??=[];D.foraCarteira??={};D.prioridadeFila??={};D.faturarEmFila??={};
+  const planoLista=()=>(D.planoDez?.lista||(window.distribuirDezembro?.PLANO||[])).map(x=>x.slice());
+  const planoTirados=()=>(D.planoDez?.removidos||[]).map(String);
   const hoje=dayNow(),ini=D.inicio&&D.inicio>hoje?D.inicio:hoje;
   const manual={...D,inicio:ini,programacao:D.programacao.filter(x=>x.dia>=ini),programacaoAnterior:D.programacao.filter(x=>x.dia<ini)};
   const passadas=D.programacao.length-manual.programacao.length;
@@ -376,23 +378,29 @@
   const dSel=r.dias.find(x=>x.data===selDia)||diasProg[0];
   const comAlerta=r.linhas.filter(l=>l.alertas.length).length;
   // DISTRIBUIÇÃO AUTOMÁTICA DE DEZEMBRO (03/12/2026): prioridades do comercial distribuídas dia a dia na capacidade da Carga vs Capacidade
+  // lista de prioridades editável (03/12/2026): começa com a da reunião; trocas ficam na programação (D.planoDez) e só gravam com SALVAR
   if(window.distribuirDezembro){try{
    const capData=d.resumo_diario?.capacidade?.cap_data;
    const filaPint=input.filas.filter(f=>f.fila==='PINTURA'||(f.fila==='EMBALAGEM'&&f.pintado)).reduce((s,f)=>s+f.kg,0);
-   dist=window.distribuirDezembro.distribuir({capData,hoje,antecipar:distAnt,carteira:input.carteira,filaPintura:filaPint,existentes:D.programacao});dist.filaPint=filaPint;
+   dist=window.distribuirDezembro.distribuir({capData,hoje,antecipar:distAnt,carteira:input.carteira,filaPintura:filaPint,existentes:D.programacao,plano:planoLista(),substituir:planoTirados()});dist.filaPint=filaPint;
   }catch(e){dist={erro:e.message}}}
   const hAntesDist=h;h='';
   if(dist){
    const T=dist.totais||{},pc=(a,b)=>b?Math.round(100*a/b)+'%':'—';
-   h+='<details id="pv-dist" class="dist"'+(abertoDist?' open':'')+'><summary>DISTRIBUIR PRIORIDADES DE DEZEMBRO (AUTOMÁTICO)<span>'+(dist.erro?esc(dist.erro):window.distribuirDezembro.PLANO.length+' lançamentos da reunião com o comercial · P7 '+t(T.P7)+' de '+t(T.capP7)+' · P4 '+t(T.P4)+' de '+t(T.capP4)+' · pintura '+t(T.Pintura)+' de '+t(T.capPintura)+' · janeiro '+t(dist.janeiro.reduce((s,x)=>s+x.kg,0)))+'</span></summary><div class="in">';
+   h+='<details id="pv-dist" class="dist"'+(abertoDist?' open':'')+'><summary>DISTRIBUIR PRIORIDADES DE DEZEMBRO (AUTOMÁTICO)<span>'+(dist.erro?esc(dist.erro):planoLista().length+' pedidos na lista de prioridades'+(D.planoDez?' (editada)':' (reunião com o comercial)')+' · P7 '+t(T.P7)+' de '+t(T.capP7)+' · P4 '+t(T.P4)+' de '+t(T.capP4)+' · pintura '+t(T.Pintura)+' de '+t(T.capPintura)+' · janeiro '+t(dist.janeiro.reduce((s,x)=>s+x.kg,0)))+'</span></summary><div class="in">';
    if(!dist.erro){
     h+='<div class="note">Capacidade por dia igual à CARGA VS CAPACIDADE publicada (03 a 16/12: 2 turnos de 12 h, segunda a sábado, domingo parado; P7 727, P4 337 e pintura 405 kg/h). Ordem: semana combinada e depois a ordem da lista. Turno Dia primeiro, depois Noite; o que não cabe passa para o dia seguinte. Fila de pintura atual ('+fmt(dist.filaPint)+' kg) pinta primeiro; o pintado que não pinta até 16/12 vai para janeiro e sai da prensa. As barras do dia mostram cerca de 90% porque a Montar programação mede pela capacidade cheia (sem os 90%).</div>';
     h+='<label class="dchk"><input type="checkbox" id="pv-dist-ant"'+(distAnt?' checked':'')+'> antecipar pedido quando sobrar capacidade antes da semana combinada (sem passar ninguém na frente)</label>';
     h+='<div class="wrap"><table><thead><tr><th>Dia</th><th class="n">P7 kg</th><th class="n">P7 %</th><th class="n">P4 kg</th><th class="n">P4 %</th><th class="n">Pintura kg</th><th class="n">Pintura %</th></tr></thead><tbody>'+dist.porDia.map(x=>'<tr'+(x.capP7+x.capP4+x.capPintura?'':' class="vz"')+'><td>'+esc(wd(x.dia))+(x.capP7+x.capP4+x.capPintura?'':' <small>parado</small>')+'</td><td class="n">'+fmt(x.P7)+'</td><td class="n">'+pc(x.P7,x.capP7)+'</td><td class="n">'+fmt(x.P4)+'</td><td class="n">'+pc(x.P4,x.capP4)+'</td><td class="n">'+fmt(x.Pintura)+'</td><td class="n">'+pc(x.Pintura,x.capPintura)+'</td></tr>').join('')+'</tbody></table></div>';
-    h+='<div class="wrap"><table><thead><tr><th>#</th><th>Pedido</th><th>Cliente</th><th>Semana combinada</th><th class="n">P7 kg</th><th class="n">P4 kg</th><th>Produz de</th><th>até</th><th class="n">Janeiro kg</th></tr></thead><tbody>'+dist.resumo.map((x,i)=>'<tr><td>'+(i+1)+'</td><td><b>'+esc(x.pedido)+'</b></td><td>'+esc(curto(x.cliente))+'</td><td>'+esc(window.distribuirDezembro.SEMANAS[x.semana]||x.semana)+'</td><td class="n">'+fmt(x.P7)+'</td><td class="n">'+fmt(x.P4)+'</td><td>'+esc(x.ini?wd(x.ini):'—')+'</td><td>'+esc(x.fim?wd(x.fim):'—')+'</td><td class="n">'+(x.janeiro>=1?'<b class="neg">'+fmt(x.janeiro)+'</b>':'')+'</td></tr>').join('')+'</tbody></table></div>';
+    const semSel=(v,attr)=>'<select '+attr+'>'+Object.entries(window.distribuirDezembro.SEMANAS).map(([k,n])=>'<option value="'+k+'"'+(k===v?' selected':'')+'>'+n+'</option>').join('')+'</select>';
+    h+='<div class="dnote" style="margin:6px 0 4px">TROCAR PEDIDO: digite o novo pedido em <b>trocar por</b> e tecle Enter. Ele entra na mesma posição, com o saldo atual da carteira, e o pedido tirado volta para os pendentes. Use ↑ ↓ para mudar a ordem e o campo semana para mudar a semana. Depois clique em LANÇAR NOS DIAS DA PROGRAMAÇÃO e SALVAR ALTERAÇÕES. Linhas de pedidos que não estão nesta lista não são mexidas.</div>';
+    h+='<div class="wrap"><table class="dtab"><thead><tr><th>#</th><th>Pedido</th><th>Cliente</th><th>Semana combinada</th><th class="n">P7 kg</th><th class="n">P4 kg</th><th>Produz de</th><th>até</th><th class="n">Janeiro kg</th><th>Ordem</th><th>Trocar por</th><th></th></tr></thead><tbody>'+dist.resumo.map((x,i)=>'<tr'+(x.semSaldo?' class="vz"':'')+'><td>'+(i+1)+'</td><td><b>'+esc(x.pedido)+'</b></td><td>'+esc(curto(x.cliente))+'</td><td>'+semSel(x.semana,'data-pd-sem="'+x.ordem+'"')+'</td><td class="n">'+fmt(x.P7)+'</td><td class="n">'+fmt(x.P4)+'</td><td>'+esc(x.ini?wd(x.ini):x.semSaldo?'sem saldo':'—')+'</td><td>'+esc(x.fim?wd(x.fim):'—')+'</td><td class="n">'+(x.janeiro>=1?'<b class="neg">'+fmt(x.janeiro)+'</b>':'')+'</td><td><button type="button" class="lnk" data-pd-mov="'+i+'|-1" title="subir">↑</button> <button type="button" class="lnk" data-pd-mov="'+i+'|1" title="descer">↓</button></td><td><input class="yl" style="width:80px" inputmode="numeric" list="pv-ped" data-pd-troca="'+x.ordem+'" placeholder="pedido"></td><td><button type="button" class="lnk" data-pd-tira="'+x.ordem+'">tirar</button></td></tr>').join('')+'</tbody></table></div>';
+    h+='<form class="row" id="pd-inc" style="margin:6px 0"><label>Incluir pedido<input class="yl" name="pedido" required pattern="[0-9]+" list="pv-ped" autocomplete="off" style="width:90px"></label><label>Semana '+semSel(Object.keys(window.distribuirDezembro.SEMANAS)[0],'name="semana"')+'</label><label>Posição<input class="yl" name="pos" type="number" min="1" step="1" style="width:60px" placeholder="fim"></label><button type="submit">INCLUIR NA LISTA</button></form>';
+    {const tir=planoTirados();if(tir.length)h+='<div class="dnote">Tirados da lista (saldo de volta aos pendentes): '+tir.map(p=>'<b>'+esc(p)+'</b> <button type="button" class="lnk" data-pd-volta="'+esc(p)+'">voltar</button>').join(' · ')+'</div>'}
+    if(D.planoDez)h+='<div class="dnote"><button type="button" class="lnk" id="pd-reset">voltar à lista original da reunião</button></div>';
     if(dist.janeiro.length)h+='<div class="warn">VAI PARA JANEIRO: '+dist.janeiro.map(x=>'<b>'+esc(x.pedido)+'</b> '+esc(curto(x.cliente))+' '+x.prensa+' '+fmt(x.kg)+' kg ('+esc(x.motivo)+')').join(' · ')+'</div>';
     if(dist.avisos.length)h+='<details><summary>AJUSTES PELO SALDO ATUAL DA CARTEIRA<span>'+dist.avisos.length+' pedido(s)</span></summary><div class="in"><ul class="dav">'+dist.avisos.map(a=>'<li>'+esc(a)+'</li>').join('')+'</ul></div></details>';
-    h+='<div class="save"><button type="button" id="pv-dist-ok">LANÇAR NOS DIAS DA PROGRAMAÇÃO</button><span class="dnote">Troca as linhas de hoje em diante dos '+new Set(window.distribuirDezembro.PLANO.map(x=>x[0])).size+' pedidos da lista ('+dist.removidas.length+' linha(s) hoje) por '+dist.linhas.length+' linhas novas; mantém '+dist.mantidas.length+' linha(s) de outros pedidos. Só grava depois de SALVAR ALTERAÇÕES.</span></div>';
+    h+='<div class="save"><button type="button" id="pv-dist-ok">LANÇAR NOS DIAS DA PROGRAMAÇÃO</button><span class="dnote">Troca as linhas de hoje em diante dos '+new Set([...planoLista().map(x=>String(x[0])),...planoTirados()]).size+' pedidos da lista (e dos tirados) ('+dist.removidas.length+' linha(s) hoje) por '+dist.linhas.length+' linhas novas; mantém '+dist.mantidas.length+' linha(s) de outros pedidos. Só grava depois de SALVAR ALTERAÇÕES.</span></div>';
    }
    h+='</div></details>';
   }
@@ -432,8 +440,24 @@
   const again=()=>{dirty=true;guardar();host.innerHTML='<p id="cv-status" role="status"></p>';render(host,ctx,u,modo)};
   host.querySelector('#pv-dist')?.addEventListener('toggle',e=>{abertoDist=e.target.open});
   host.querySelector('#pv-dist-ant')?.addEventListener('change',e=>{distAnt=e.target.checked;abertoDist=true;host.innerHTML='<p id="cv-status" role="status"></p>';render(host,ctx,u,modo)});
+  {const editar=fn=>{const pd={lista:planoLista(),removidos:planoTirados()};fn(pd);D.planoDez=pd;abertoDist=true;again()};
+   const saldoDe=p=>{const c=input.carteira.filter(x=>String(x.pedido)===p);if(!c.length)return null;const k=pr=>c.filter(x=>x.prensa===pr).reduce((s,x)=>s+Number(x.kg||0),0);return {P7:k('P7'),P4:k('P4'),cliente:c[0].cliente||''}};
+   const novo=(p,sem)=>{const x=saldoDe(p);if(!x||x.P7+x.P4<1){u.show('Pedido '+p+' sem saldo a produzir em P7/P4 na carteira de hoje.');return null}return [p,sem,Math.round(x.P7),Math.round(x.P4),x.cliente]};
+   const tira=(pd,o)=>{const p=String(pd.lista[o][0]);pd.lista.splice(o,1);if(!pd.lista.some(x=>String(x[0])===p)&&!pd.removidos.includes(p))pd.removidos.push(p)};
+   host.querySelectorAll('[data-pd-tira]').forEach(b=>b.onclick=()=>editar(pd=>tira(pd,Number(b.dataset.pdTira))));
+   host.querySelectorAll('[data-pd-troca]').forEach(i=>i.onchange=()=>{const p=i.value.trim();if(!/^\d+$/.test(p))return;const o=Number(i.dataset.pdTroca);const lst=planoLista();
+    if(lst.some((x,k)=>k!==o&&String(x[0])===p)&&!confirm('O pedido '+p+' já está na lista. Colocar de novo nesta posição?'))return;
+    const n=novo(p,lst[o][1]);if(!n)return;editar(pd=>{const v=String(pd.lista[o][0]);pd.lista[o]=n;if(!pd.lista.some(x=>String(x[0])===v)&&!pd.removidos.includes(v))pd.removidos.push(v);pd.removidos=pd.removidos.filter(x=>x!==p)});
+    u.show('Pedido '+p+' entrou no lugar. Clique em LANÇAR NOS DIAS DA PROGRAMAÇÃO para redistribuir.',true)});
+   host.querySelectorAll('[data-pd-sem]').forEach(s=>s.onchange=()=>editar(pd=>{pd.lista[Number(s.dataset.pdSem)][1]=s.value}));
+   host.querySelectorAll('[data-pd-mov]').forEach(b=>b.onclick=()=>{const [i,dl]=b.dataset.pdMov.split('|').map(Number),a=dist.resumo[i],c=dist.resumo[i+dl];if(!a||!c)return;
+    editar(pd=>{if(a.semana!==c.semana)pd.lista[a.ordem][1]=c.semana;const t=pd.lista[a.ordem];pd.lista[a.ordem]=pd.lista[c.ordem];pd.lista[c.ordem]=t})});
+   host.querySelectorAll('[data-pd-volta]').forEach(b=>b.onclick=()=>{const p=b.dataset.pdVolta,n=novo(p,Object.keys(window.distribuirDezembro.SEMANAS).pop());if(!n){editar(pd=>{pd.removidos=pd.removidos.filter(x=>x!==p)});return}editar(pd=>{pd.removidos=pd.removidos.filter(x=>x!==p);pd.lista.push(n)})});
+   host.querySelector('#pd-inc')?.addEventListener('submit',e=>{e.preventDefault();const f=e.target.elements,p=f.pedido.value.trim(),n=novo(p,f.semana.value);if(!n)return;
+    editar(pd=>{const pos=Number(f.pos.value);pd.removidos=pd.removidos.filter(x=>x!==p);if(pos>=1){const S=dist.resumo.map(x=>x.ordem),alvo=S[pos-1];if(alvo!==undefined){pd.lista.splice(alvo,0,n);return}}pd.lista.push(n)})});
+   host.querySelector('#pd-reset')?.addEventListener('click',()=>{const tir=[...new Set([...planoLista().map(x=>String(x[0])),...planoTirados()])].filter(p=>!window.distribuirDezembro.PLANO.some(x=>x[0]===p));delete D.planoDez;if(tir.length)D.planoDez={lista:window.distribuirDezembro.PLANO.map(x=>x.slice()),removidos:tir};abertoDist=true;again()})}
   host.querySelector('#pv-dist-ok')?.addEventListener('click',()=>{if(!dist||dist.erro)return;
-   const doPlano=new Set(window.distribuirDezembro.PLANO.map(x=>String(x[0])));
+   const doPlano=new Set([...planoLista().map(x=>String(x[0])),...planoTirados()]);
    D.programacao=D.programacao.filter(l=>l.dia<hoje||!doPlano.has(String(l.pedido))).concat(dist.linhas.map(l=>({...l})));
    abertoDist=false;selDia=dist.linhas.map(l=>l.dia).sort()[0]||selDia;again();
    u.show('Distribuição lançada: '+dist.linhas.length+' linhas de '+doPlano.size+' pedidos. Confira os dias e use SALVAR ALTERAÇÕES.',true)});
@@ -537,7 +561,13 @@
    if(Object.keys(o).length){pinturaManual[key]=o;nPm++}}
   const pinturaRemovidas=(Array.isArray(p.pinturaRemovidas)?p.pinturaRemovidas:[]).map(x=>String(x).slice(0,160)).filter(x=>x.includes('|')).slice(0,200);
   const pinturaOrdem=[...new Set((Array.isArray(p.pinturaOrdem)?p.pinturaOrdem:[]).map(x=>String(x).slice(0,160)).filter(x=>x.includes('|')))].slice(0,400);
-  return {pinturaManual,pinturaRemovidas,pinturaOrdem,previsto,pedidosDia,previstoPlanilha,programacao:prog,agrupados:list(p.agrupados),retirados:list(p.retirados),prioridadePintura:list(p.prioridadePintura),foraCarteira:fora,prioridadeFila:prio,faturarEmFila:fat,...(p.ultimoDiaFaturamento?{ultimoDiaFaturamento:p.ultimoDiaFaturamento}:{})};
+  // lista de prioridades de dezembro editada no site (03/12/2026)
+  let planoDez;
+  if(p.planoDez&&typeof p.planoDez==='object'){const okSem=x=>/^\d{4}-\d{2}-\d{2}$/.test(String(x));
+   const lista=(Array.isArray(p.planoDez.lista)?p.planoDez.lista:[]).slice(0,400).filter(x=>Array.isArray(x)&&/^\d+$/.test(String(x[0]))&&okSem(x[1])).map(x=>[String(x[0]),String(x[1]),Math.max(0,Number(x[2])||0),Math.max(0,Number(x[3])||0),String(x[4]||'').slice(0,120)]);
+   const removidos=(Array.isArray(p.planoDez.removidos)?p.planoDez.removidos:[]).map(String).filter(x=>/^\d+$/.test(x)).slice(0,400);
+   planoDez={lista,removidos}}
+  return {...(planoDez?{planoDez}:{}),pinturaManual,pinturaRemovidas,pinturaOrdem,previsto,pedidosDia,previstoPlanilha,programacao:prog,agrupados:list(p.agrupados),retirados:list(p.retirados),prioridadePintura:list(p.prioridadePintura),foraCarteira:fora,prioridadeFila:prio,faturarEmFila:fat,...(p.ultimoDiaFaturamento?{ultimoDiaFaturamento:p.ultimoDiaFaturamento}:{})};
  }
  window.previaView={render,validar};
 })();

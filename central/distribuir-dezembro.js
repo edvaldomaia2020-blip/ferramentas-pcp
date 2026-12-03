@@ -93,7 +93,8 @@
    const x=cart.get(p)||{P7:0,P4:0,pintP7:0,pintP4:0,cliente:c.cliente||''};x[pr]+=num(c.kg);if(!c.natural)x['pint'+pr]+=num(c.kg);cart.set(p,x)}
   const plano=(o.plano||PLANO).map((x,i)=>({ordem:i,pedido:String(x[0]),semana:x[1],P7:num(x[2]),P4:num(x[3]),cliente:x[4]||''}))
    .sort((a,b)=>a.semana<b.semana?-1:a.semana>b.semana?1:a.ordem-b.ordem);
-  const doPlano=new Set(plano.map(x=>x.pedido));
+  // pedidos da lista + pedidos tirados da lista (as linhas deles também saem; o saldo volta para os pendentes)
+  const doPlano=new Set([...plano.map(x=>x.pedido),...(o.substituir||[]).map(String)]);
   // linhas já lançadas de outros pedidos ficam (hoje em diante) e ocupam a capacidade
   const mantidas=(o.existentes||[]).filter(l=>l.dia>=hoje&&!doPlano.has(String(l.pedido)));
   const removidas=(o.existentes||[]).filter(l=>l.dia>=hoje&&doPlano.has(String(l.pedido)));
@@ -109,7 +110,7 @@
   const usado=new Map(); // pedido|prensa -> kg já distribuído (pedido repetido em duas semanas)
   for(const p of plano){
    const c=cart.get(p.pedido);
-   if(!c){avisos.push(p.pedido+' '+p.cliente+': sem saldo na carteira a produzir (já produzido ou fora da carteira), não entrou.');continue}
+   if(!c){avisos.push(p.pedido+' '+p.cliente+': sem saldo na carteira a produzir (já produzido ou fora da carteira), não entrou.');resumo.push({ordem:p.ordem,pedido:p.pedido,cliente:p.cliente,semana:p.semana,P7:0,P4:0,janeiro:0,ini:null,fim:null,semSaldo:true});continue}
    const saldo=pr=>Math.max(0,c[pr]-(usado.get(p.pedido+'|'+pr)||0));
    // prensa da planilha até o saldo; excedente vai para a outra prensa
    const q={P7:Math.min(p.P7,saldo('P7')),P4:Math.min(p.P4,saldo('P4'))};
@@ -118,7 +119,7 @@
    q.P7+=Math.max(0,mv7);q.P4+=Math.max(0,mv4);
    const perdido=p.P7+p.P4-q.P7-q.P4;
    if(Math.abs(q.P7-p.P7)>1||Math.abs(q.P4-p.P4)>1)avisos.push(p.pedido+' '+p.cliente+': planilha P7 '+Math.round(p.P7)+' / P4 '+Math.round(p.P4)+' kg; saldo atual na carteira P7 '+Math.round(saldo('P7'))+' / P4 '+Math.round(saldo('P4'))+' kg → lançado P7 '+Math.round(q.P7)+' / P4 '+Math.round(q.P4)+(perdido>1?' ('+Math.round(perdido)+' kg a menos: já produzido)':'')+'.');
-   const r={pedido:p.pedido,cliente:c.cliente||p.cliente,semana:p.semana,P7:0,P4:0,janeiro:0,ini:null,fim:null};
+   const r={ordem:p.ordem,pedido:p.pedido,cliente:c.cliente||p.cliente,semana:p.semana,P7:0,P4:0,janeiro:0,ini:null,fim:null};
    for(const pr of ['P7','P4']){
     let kg=q[pr];if(kg<1)continue;
     const frac=c[pr]>0?c['pint'+pr]/c[pr]:0;
