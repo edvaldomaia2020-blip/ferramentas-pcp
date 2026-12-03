@@ -1,0 +1,20 @@
+/* PADRÃO VISUAL DAS MÁQUINAS — regra do Edvaldo (03/12/2026), começando pela aba MONTAR PROGRAMAÇÃO
+   e depois replicada para as outras abas. Use sempre estes tokens/classes; não invente outra cor por máquina.
+   P7 = azul forte · P4 = azul claro · PINTURA = branco (borda cinza, texto escuro).
+   Azul fica reservado para máquina: turno (dia/noite) e status usam cores neutras/semáforo. */
+:root{
+ --maq-p7:#0B3D91;      /* fundo P7 (azul forte) */
+ --maq-p7-txt:#FFFFFF;  /* texto sobre P7 */
+ --maq-p7-tint:#E1E9F7; /* fundo leve de linha/célula P7 */
+ --maq-p4:#8EC5F2;      /* fundo P4 (azul claro) */
+ --maq-p4-txt:#0B2E55;  /* texto sobre P4 */
+ --maq-p4-tint:#EEF6FD; /* fundo leve de linha/célula P4 */
+ --maq-pint:#FFFFFF;    /* fundo PINTURA (branco) */
+ --maq-pint-txt:#1B2430;
+ --maq-pint-borda:#9AA5B1;
+}
+/* selo/etiqueta da máquina */
+.maq{display:inline-block;font-weight:800;border-radius:4px;padding:1px 6px;line-height:1.4}
+.maq.p7,.maq-p7{background:var(--maq-p7);color:var(--maq-p7-txt)}
+.maq.p4,.maq-p4{background:var(--maq-p4);color:var(--maq-p4-txt)}
+.maq.pint,.maq-pint{background:var(--maq-pint);color:var(--maq-pint-txt);border:1px solid var(--maq-pint-borda)}

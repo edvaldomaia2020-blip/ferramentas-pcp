@@ -42,8 +42,14 @@ fechamento (`127.0.0.1:8770`), além da planilha Master (abas `B03 CART`, `0.PAR
 - Fechamento Acesys: salvar autorização não executa; executar exige senha e só fecha itens com SIM válido; "executado" só é confirmado após nova coleta da carteira.
 - Ações de robô sempre pedem a senha de novo (reautenticação).
 
+## Padrão visual (regra do Edvaldo, 03/12/2026)
+Começou na aba MONTAR PROGRAMAÇÃO e deve ser replicado nas outras abas.
+- **P7 = azul forte**, **P4 = azul claro**, **PINTURA = branco** (borda cinza, texto escuro). Tokens e classes em `central/padrao-maquinas.css` (`--maq-p7`, `--maq-p4`, `--maq-pint*`, `.maq.p7/.p4/.pint`). Não criar outra cor por máquina.
+- Azul fica reservado para máquina: turnos (Dia/Noite) e quadros gerais usam cinza/neutro; status usa verde/amarelo/vermelho.
+- Em MONTAR PROGRAMAÇÃO a FILA DA PINTURA fica abaixo do painel de programação das prensas.
+
 ## Como trabalhar aqui
 - Responder e escrever textos da interface em português do Brasil, mantendo acentuação UTF-8.
-- Não há build: editar o HTML/JS diretamente e testar abrindo no navegador. Aumentar o `?v=` dos scripts em `central/index.html` quando mudar `cloud-menu.js` ou `cloud-views.js` (cache do Pages).
+- Não há build: editar o HTML/JS diretamente e testar abrindo no navegador. Aumentar o `?v=` dos scripts e CSS em `central/index.html` quando mudar qualquer arquivo de `central/` (cache do Pages).
 - O push para `main` publica em produção na hora. Trabalhar em branch e abrir PR.
 - Nunca apagar documentos do Firestore nem relaxar as checagens acima sem pedido explícito.
