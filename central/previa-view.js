@@ -472,6 +472,8 @@
   host.querySelector('#pv-dist-ok')?.addEventListener('click',()=>{if(!dist||dist.erro)return;
    const doPlano=new Set([...planoLista().map(x=>String(x[0])),...planoTirados()]);
    D.programacao=D.programacao.filter(l=>l.dia<hoje||!doPlano.has(String(l.pedido))).concat(dist.linhas.map(l=>({...l})));
+   // 03/12/2026: a prévia de faturamento passa a seguir a programação distribuída; dias futuros congelados pela planilha antiga deixam de valer
+   if(Array.isArray(D.previstoPlanilha))D.previstoPlanilha=D.previstoPlanilha.filter(k=>k<=hoje);
    abertoDist=false;selDia=dist.linhas.map(l=>l.dia).sort()[0]||selDia;again();
    u.show('Distribuição lançada: '+dist.linhas.length+' linhas de '+doPlano.size+' pedidos. Confira os dias e use SALVAR ALTERAÇÕES.',true)});
   {const f=host.querySelector('#pv-add').elements,hint=host.querySelector('#pv-hint'),o7=host.querySelector('#pv-f7'),o4=host.querySelector('#pv-f4'),mapa=new Map(r.saldos.map(x=>[String(x.pedido),x]));
