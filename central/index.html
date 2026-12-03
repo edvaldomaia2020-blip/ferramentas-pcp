@@ -26,12 +26,13 @@
 <script type="module">
 import{initializeApp}from'https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js';
 import{getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut,setPersistence,browserSessionPersistence,EmailAuthProvider,reauthenticateWithCredential}from'https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js';
-import{getFirestore,getDoc,getDocs,collection,query,orderBy,limit,doc,runTransaction}from'https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js';
+import{getFirestore,getDoc,getDocs,collection,query,orderBy,limit,doc,runTransaction,onSnapshot}from'https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js';
 const app=initializeApp({apiKey:'AIzaSyAol3VoiDrcoJe6BdSzDFFU13OZkcwo8SI',authDomain:'pcp-correcao.firebaseapp.com',projectId:'pcp-correcao',appId:'1:232457047221:web:2d6840dd9953f38f81c2fc'});
 const auth=getAuth(app),db=getFirestore(app),el=id=>document.getElementById(id);
-let generation=0,cloudSnapshot=null,cloudMeta=null,cloudHtml=null,saving=false;
+let generation=0,cloudSnapshot=null,cloudMeta=null,cloudHtml=null,saving=false,carregando=false,pararVigia=null,novaVersao=null;
 const OWNER='71NNy4zqPjdG1Hmmy882bvhoy1x2';
-async function load(){const gen=++generation;el('message').textContent='CARREGANDO PUBLICAÇÃO…';el('panel').style.visibility='hidden';try{
+async function load(){carregando=true;try{return await carregar()}finally{carregando=false}}
+async function carregar(){const gen=++generation;el('message').textContent='CARREGANDO PUBLICAÇÃO…';el('panel').style.visibility='hidden';try{
  const snap=await getDoc(doc(db,'central_pcp','atual'));if(!snap.exists())throw Error('Ainda não existe uma publicação. O painel local foi preservado.');
  const m=snap.data();if(m.formato!=='html-gzip-base64-v1'||!Number.isInteger(m.partes)||m.partes<1||m.partes>30||!/^[a-f0-9]{32}$/.test(m.publicacao))throw Error('Publicação inválida.');
  const parts=await Promise.all(Array.from({length:m.partes},(_,i)=>getDoc(doc(db,'central_publicacoes',m.publicacao,'partes',String(i)))));
@@ -43,8 +44,18 @@ async function load(){const gen=++generation;el('message').textContent='CARREGAN
  cloudHtml=new TextDecoder().decode(raw);cloudMeta=m;const parsed=new DOMParser().parseFromString(cloudHtml,'text/html');cloudSnapshot=JSON.parse(parsed.getElementById('pcp-base').textContent);window.centralCloud.context={data:cloudSnapshot,meta:cloudMeta,owner:auth.currentUser?.uid===OWNER};
  const bridge='<style>.pg-nav{display:none!important}</style><script>window.addEventListener("message",e=>{if(e.source!==parent||e.data?.type!=="central-view"||!["painel","resumo","planejamento","materiais"].includes(e.data.page))return;document.querySelectorAll(".pg-tab").forEach(b=>{if(b.dataset.pg===e.data.page)b.click()})});window.addEventListener("DOMContentLoaded",()=>parent.postMessage({type:"central-ready"},"*"));<\/script>';
  el('panel').hidden=false;el('panel').srcdoc=ligarPrevia(cloudHtml,cloudSnapshot).replace('</html>',bridge+'</html>');window.centralMenu?.loaded();el('panel').style.visibility='visible';
- el('message').textContent='CONSULTA · VERSÃO '+m.revision+' · PUBLICADA EM '+new Date(m.publicadoEm).toLocaleString('pt-BR')+' · Bases conforme os horários informados no painel.';
+ el('message').textContent='CONSULTA · VERSÃO '+m.revision+' · PUBLICADA EM '+new Date(m.publicadoEm).toLocaleString('pt-BR')+' · ATUALIZA SOZINHO QUANDO HOUVER NOVA PUBLICAÇÃO · Bases conforme os horários informados no painel.';
  }catch(e){if(gen===generation)el('message').textContent=e.code==='permission-denied'?'SEM ACESSO: confirme o perfil e as regras com o PCP.':e.message;}}
+// Atualização automática: vigia central_pcp/atual e recarrega a consulta quando sai publicação nova.
+// Telas de leitura (início, Visão Geral, Reunião, Carga, Materiais e qualquer tela de quem só consulta) recarregam na hora.
+// Se o Edvaldo estiver num módulo de gestão (pode estar editando), só avisa e recarrega quando ele voltar a uma tela de leitura.
+const TELAS_LEITURA=new Set(['inicio','painel','resumo','planejamento','materiais']);
+function podeRecarregar(){const key=location.hash.slice(1)||'inicio';return auth.currentUser?.uid!==OWNER||TELAS_LEITURA.has(key);}
+function verNovaVersao(){if(!novaVersao||saving||carregando||!auth.currentUser)return;if(cloudMeta&&novaVersao===cloudMeta.publicacao){novaVersao=null;return}
+ if(podeRecarregar()){novaVersao=null;load();}else el('message').textContent='NOVA VERSÃO PUBLICADA. Ao voltar para Visão Geral, Reunião, Carga ou Materiais a consulta atualiza sozinha (ou clique ATUALIZAR CONSULTA).';}
+function vigiarPublicacao(){pararVigia?.();novaVersao=null;pararVigia=onSnapshot(doc(db,'central_pcp','atual'),s=>{const id=s.exists()?s.data().publicacao:null;if(!id||!cloudMeta||id===cloudMeta.publicacao)return;novaVersao=id;verNovaVersao();},e=>console.warn('vigia da publicação',e));}
+window.addEventListener('hashchange',()=>setTimeout(verNovaVersao,0));
+setInterval(verNovaVersao,30000);
 // Quadro "faturamento do dia" (MATERIAIS FATURADOS) mostra o previsto do dia da PRÉVIA DE FATURAMENTO quando houver.
 // Só altera a cópia exibida; a publicação gravada não muda.
 function ligarPrevia(html,snap){try{
@@ -95,7 +106,7 @@ el('login').onsubmit=async e=>{e.preventDefault();let name=el('email').value.tri
 function setToolsOpen(open){el('header-tools').hidden=!open;el('tools-toggle').setAttribute('aria-expanded',String(open));el('tools-toggle').textContent=open?'RECOLHER FERRAMENTAS ▴':'FERRAMENTAS ▾';}
 el('tools-toggle').onclick=()=>setToolsOpen(el('header-tools').hidden);
 el('tools-close').onclick=()=>{setToolsOpen(false);el('tools-toggle').focus()};
-onAuthStateChanged(auth,async user=>{setToolsOpen(false);el('tools-toggle').hidden=!user;generation++;cloudSnapshot=null;cloudMeta=null;cloudHtml=null;window.centralCloud.context=null;el('panel').hidden=true;el('panel').srcdoc='';el('login').hidden=!!user;el('logout').hidden=!user;el('reload').hidden=!user;el('share').hidden=!user;el('backup').hidden=user?.uid!==OWNER;el('verify-position').hidden=user?.uid!==OWNER;el('run-robots').hidden=user?.uid!==OWNER;el('run-billing').hidden=user?.uid!==OWNER;el('connect-robots').hidden=user?.uid!==OWNER;el('edit-panel').hidden=user?.uid!==OWNER;el('robot-progress').hidden=user?.uid!==OWNER;el('robot-notices').hidden=user?.uid!==OWNER;el('robot-status').hidden=true;el('publish').hidden=user?.uid!==OWNER;window.centralMenu?.auth(user,user?.uid===OWNER);if(user){await load();if(user.uid===OWNER){for(const [key,w]of Object.entries(robotWatches)){try{const kind=sessionStorage.getItem('pcp-robot-pending-'+key);if(kind){w.pending=true;w.kind=kind}}catch(e){}}scheduleRobotFeedback(500);}}else{clearTimeout(feedbackTimer);window.robotFeedback.clear();}if(!user)el('message').textContent='Entre com seu usuário pessoal ou de consulta autorizado.';});
+onAuthStateChanged(auth,async user=>{setToolsOpen(false);el('tools-toggle').hidden=!user;generation++;cloudSnapshot=null;cloudMeta=null;cloudHtml=null;window.centralCloud.context=null;el('panel').hidden=true;el('panel').srcdoc='';el('login').hidden=!!user;el('logout').hidden=!user;el('reload').hidden=!user;el('share').hidden=!user;el('backup').hidden=user?.uid!==OWNER;el('verify-position').hidden=user?.uid!==OWNER;el('run-robots').hidden=user?.uid!==OWNER;el('run-billing').hidden=user?.uid!==OWNER;el('connect-robots').hidden=user?.uid!==OWNER;el('edit-panel').hidden=user?.uid!==OWNER;el('robot-progress').hidden=user?.uid!==OWNER;el('robot-notices').hidden=user?.uid!==OWNER;el('robot-status').hidden=true;el('publish').hidden=user?.uid!==OWNER;window.centralMenu?.auth(user,user?.uid===OWNER);if(user){await load();vigiarPublicacao();if(user.uid===OWNER){for(const [key,w]of Object.entries(robotWatches)){try{const kind=sessionStorage.getItem('pcp-robot-pending-'+key);if(kind){w.pending=true;w.kind=kind}}catch(e){}}scheduleRobotFeedback(500);}}else{pararVigia?.();pararVigia=null;novaVersao=null;clearTimeout(feedbackTimer);window.robotFeedback.clear();}if(!user)el('message').textContent='Entre com seu usuário pessoal ou de consulta autorizado.';});
 let robotTimer=null,feedbackTimer=null;
 const robotWatches={conciliacao:{pending:false,errors:0},fechamento:{pending:false,errors:0}};
 async function robotCall(path,method='GET'){
