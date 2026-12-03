@@ -249,7 +249,7 @@
    const pint=fila==='EMBALAGEM'&&q.cores_pintura&&typeof q.cores_pintura==='object'?Math.min(base.kg,Object.values(q.cores_pintura).reduce((s,v)=>s+Math.max(0,num(v)),0)):0;
    if(pint>=1){if(base.kg-pint>=1)filas.push({...base,kg:base.kg-pint});filas.push({...base,kg:pint,pintado:true})}else filas.push(base)}
   const hoje=manual.inicio||prog.inicio||new Date().toISOString().slice(0,10);
-  return {parametros:{inicio:hoje,ultimoDiaFaturamento:manual.ultimoDiaFaturamento||fimDoMes(hoje),diasMin:15,dNatural:1,fator,...caps},
+  return {parametros:{inicio:hoje,ultimoDiaFaturamento:(manual.ultimoDiaFaturamento&&String(manual.ultimoDiaFaturamento).slice(0,10)>=hoje?manual.ultimoDiaFaturamento:fimDoMes(hoje))/* 03/12/2026: último dia gravado que já passou (ex.: 30/11) vale o fim do mês corrente */,diasMin:15,dNatural:1,fator,...caps},
     carteira,feriados,diasExtra:DIAS_EXTRA,filas,programacao:manual.programacao||[],agrupados:manual.agrupados||AGRUPADOS_PADRAO,retirados:manual.retirados||[],
    foraCarteira:manual.foraCarteira||{},prioridadePintura:manual.prioridadePintura||[],
    jaProgramado:carteiraEm?(manual.programacaoAnterior||[]).filter(x=>String(x.dia)>=carteiraEm):[],
