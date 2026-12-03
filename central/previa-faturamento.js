@@ -31,6 +31,9 @@
  // - BRITOS INDUSTRIA: fatura o pedido total amanhã 04/12 (embalado + pintura juntos)
  // - CERTEC: o embalado é parte do pedido 13572, que ainda falta produzir: só fatura quando o pedido fechar 100%
  const DECISOES_PCP={faturarEmFila:{'*|VEPAN':'2026-12-16','*|RODOS 2000':'2026-12-07','*|BRITOS INDUSTRIA':'2026-12-04'},pedidoFila:{'CERTEC':'13572'}};
+ // feriados nacionais/municipais e recesso coletivo (extrusão até 15/12, pintura até 16/12/2026, volta 04/01/2027) — mantidos no site, sem planilha
+ const FERIADOS_SITE=['2026-11-02','2026-11-15','2026-11-20','2026-12-25','2027-01-01','2027-02-08','2027-02-09','2027-03-26','2027-04-21','2027-05-01','2027-05-27','2027-09-07','2027-10-12','2027-11-02','2027-11-15','2027-11-20','2027-12-25',
+  ...(()=>{const o=[];for(let t=Date.UTC(2026,11,17);t<=Date.UTC(2027,0,3);t+=864e5)o.push(new Date(t).toISOString().slice(0,10));return o})()];
  const DIAS_EXTRA=['2026-12-05','2026-12-12','2026-12-16']; // 03/12/2026: domingos 06 e 13/12 parados (segunda a sábado)
  const PERIODO_12H=['2026-12-03','2026-12-16'],HORAS_12H=24; // 03/12/2026 (Edvaldo): 2 turnos de 12 h em P7, P4 e pintura
   const fimDeSemana=s=>{const w=new Date(parse(s)).getUTCDay();return w===0||w===6};
@@ -264,7 +267,8 @@
   const carteiraEm=dataIso(origem.carteira_em||prog.carteira_em||(fonteItens==='carteira_atual'?d.resumo_diario?.carteira_atual?.atualizado_em:null));
   const carteira=itens.map(x=>({pedido:x.pedido,item:x.item,produzido:num(x.produzido),cliente:x.cliente,kg:x.kg,prensa:x.prensa,entrega:x.entrega,cor:up(x.cor||x.beneficiamento||'NT')||'NT',
    natural:x.pintura!==undefined?!x.pintura:up(x.cor||x.beneficiamento||'NT')==='NT'}));
-  const feriados=[...new Set([...(prog.feriados||[]),...(reu.feriados||[]),...recesso(prog.recesso)])].filter(x=>!DIAS_EXTRA.includes(String(x).slice(0,10)));
+  // 03/12/2026 (Edvaldo: "não mexo mais na planilha"): feriados e recesso ficam no site (FERIADOS_SITE); os da publicação só somam
+  const feriados=[...new Set([...FERIADOS_SITE,...(prog.feriados||[]),...(reu.feriados||[]),...recesso(prog.recesso)])].filter(x=>!DIAS_EXTRA.includes(String(x).slice(0,10)));
   const mapa={'FILA DE EMBALAGEM':'EMBALAGEM','FILA DE PINTURA':'PINTURA','EMBALADO EM ESTOQUE':'EMBALADO','FATURAMENTO PREVISTO':'FATURAMENTO HOJE'};
   const nm=x=>up(String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')).replace(/[^A-Z0-9]+/g,' ').trim();
   const mesmo=(a,b)=>{a=nm(a);b=nm(b);return !!a&&!!b&&(a===b||a.startsWith(b+' ')||b.startsWith(a+' '))};
