@@ -264,6 +264,12 @@
  }
 
 
+ // 4 solicitações da planilha de compras enviada pelo Edvaldo em 04/12/2026 (o botão só preenche; grava ao clicar SALVAR)
+ const SOL_IMAGEM=[
+  {rc:'10422540',pedido:'4500359956/40',forn:'WEG',codigo:'TINTA AR BRANCO RAL 9003.01 (7312)',cor:'BCO01',valor:53855.20,qtde:2000,entrega:'2026-11-16',status:'PAGO HOJE - AGUARDANDO'},
+  {rc:'10422566',pedido:'4500360039/10',forn:'WEG',codigo:'TINTA AR BRANCO RAL 9003.03 (9424)',cor:'BCO03',valor:61950,qtde:2000,entrega:'2026-12-06',status:'PAGAMENTO SOLICITADO'},
+  {rc:'10422564',pedido:'4500360039/30',forn:'WEG',codigo:'TINTA AR BRANCO RAL 9003.01 (7312)',cor:'BCO01',valor:48986.96,qtde:1500,entrega:'2026-12-06',status:'PAGAMENTO SOLICITADO'},
+  {rc:'10422567',pedido:'4500360039/20',forn:'WEG',codigo:'TINTA AR BRANCO RAL 9003.03 (9424)',cor:'BCO03',valor:61950,qtde:2000,entrega:'2026-12-12',status:'PAGAMENTO SOLICITADO'}];
  const STATUS_SUG=['PAGAMENTO SOLICITADO','PAGO HOJE - AGUARDANDO','PAGO - AGUARDANDO ENTREGA','EM TRÂNSITO','ENTREGUE'];
  function quadroSol(sol){
   const ls=sol.linhas.slice().sort((a,b)=>(!!a.entregue-!!b.entregue)||String(a.entrega||'9').localeCompare(String(b.entrega||'9')));
@@ -282,7 +288,7 @@
    +'<datalist id="nt-status-sug">'+STATUS_SUG.map(x=>'<option value="'+esc(x)+'">').join('')+'</datalist>'
    +'<div class="tbl"><table class="nt-sol-ed"><thead><tr><th>RC</th><th>PEDIDO</th><th>FORN</th><th>CÓDIGO INTERNO</th><th>COR</th><th>VALOR (R$)</th><th>QTDE kg</th><th>DATA ENTREGA</th><th>ENTREGUE</th><th>STATUS</th><th>OBSERVAÇÃO</th><th>TIRAR</th></tr></thead><tbody data-sol-body>'
    +sol.linhas.map(linha).join('')+linha({},0)+'</tbody></table></div>'
-   +'<button type="button" class="btn sec" data-sol-nova>+ NOVA LINHA</button> <button type="button" class="btn" data-sol-salvar>SALVAR SOLICITAÇÕES</button></div></details>';
+   +'<button type="button" class="btn sec" data-sol-nova>+ NOVA LINHA</button> <button type="button" class="btn sec" data-sol-ex title="Só preenche os campos; grava ao clicar SALVAR">PREENCHER COM AS 4 SOLICITAÇÕES DE 04/12</button> <button type="button" class="btn" data-sol-salvar>SALVAR SOLICITAÇÕES</button></div></details>';
   editorSol.linha=linha;return h;
  }
  function validarSol(linhas){
@@ -311,6 +317,11 @@
   const corAuto=tr=>{const c=tr.querySelector('[data-f="codigo"]'),s=tr.querySelector('[data-f="cor"]');c.oninput=()=>{const k=corDoCodigo(c.value);if(k)s.value=k}};
   host.querySelectorAll('[data-sol-row]').forEach(corAuto);
   host.querySelector('[data-sol-nova]').onclick=()=>{const tb=host.querySelector('[data-sol-body]');tb.insertAdjacentHTML('beforeend',editorSol.linha({}));corAuto(tb.lastElementChild)};
+  host.querySelector('[data-sol-ex]').onclick=()=>{const tb=host.querySelector('[data-sol-body]');
+   const tem=new Set([...tb.querySelectorAll('[data-sol-row]')].map(tr=>tr.querySelector('[data-f="rc"]').value.trim()).filter(Boolean));
+   tb.querySelectorAll('[data-sol-row]').forEach(tr=>{if(![...tr.querySelectorAll('input:not([type=checkbox]),select')].some(x=>x.value.trim()))tr.remove()});
+   let n=0;for(const x of SOL_IMAGEM){if(tem.has(x.rc))continue;tb.insertAdjacentHTML('beforeend',editorSol.linha(x));corAuto(tb.lastElementChild);n++}
+   msg(n?n+' solicitação(ões) preenchidas. Confira e clique SALVAR SOLICITAÇÕES.':'As 4 solicitações já estão na lista.',true)};
   b.onclick=async()=>{
    let linhas;
    try{
