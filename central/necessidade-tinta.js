@@ -5,9 +5,10 @@
    2) CARTEIRA A PRODUZIR: só o que falta extrudar (mesma fonte da Prévia/Montar: programacao_origem.itens,
       senão programacao.itens, senão resumo_diario.carteira_atual). Item natural (sem pintura) não entra.
       Extrudado aguardando pintura NÃO está na carteira (regra 25/11).
-   Conversão em tinta: consumo em kg de tinta por tonelada de perfil, digitado na tela (fica neste navegador
-   até o Edvaldo informar o rendimento oficial de cada cor). Sem consumo, mostra só kg de perfil.
-   Só leitura: não grava nada na publicação. */
+   Conversão em tinta (Edvaldo, 04/12/2026): 1 kg de tinta pinta 15 kg de perfil, em todas as cores (RENDIMENTO).
+   ESTOQUE DE TINTA por cor: lançado só pelo Edvaldo nesta aba (quadro recolhível), todos veem.
+   Gravado na publicação da Central em _gestao.tintaEstoque.cores = {'COR': {kg, em:'ISO'}}; o PC preserva o _gestao ao importar.
+   Saldo = estoque − tinta necessária (primeiro o já extrudado, depois o total com a carteira). */
 (function(root){
  'use strict';
  const num=v=>{const n=Number(v);return Number.isFinite(n)?n:0};
@@ -17,7 +18,12 @@
  const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const fmt=x=>Math.round(num(x)).toLocaleString('pt-BR');
  const br=d=>{d=String(d||'').slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(d)?d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(2,4):''};
- const CHAVE_CONSUMO='extrutech-tinta-consumo';
+ const RENDIMENTO=15; // kg de perfil pintados por 1 kg de tinta (Edvaldo, 04/12/2026)
+ const MAX_KG=100000,COR_OK=/^[A-Z0-9][A-Z0-9 .\-\/]{0,24}$/;
+ const tinta=kg=>num(kg)/RENDIMENTO;
+
+ function estoque(d){const t=d?._gestao?.tintaEstoque,c=t&&typeof t.cores==='object'&&t.cores?t.cores:{};
+  const cores={};let em=null;for(const [k,v] of Object.entries(c)){if(!v||!Number.isFinite(Number(v.kg)))continue;cores[k]=v;if(v.em&&(!em||v.em>em))em=v.em}return {cores,em}}
 
  function itensCarteira(d){
   const o=d.programacao_origem||{},p=d.programacao||{},lst=x=>Array.isArray(x)&&x.length?x:null;
@@ -52,16 +58,19 @@
    const bloq=/BLOQUEIO/.test(up(x.status));if(bloq)o.bloq+=kg;
    o.itens.push({pedido:x.pedido,item:x.item,cliente:x.cliente,perfil:x.perfil,corte:x.corte,entrega:x.entrega,prensa:pr||'—',kg,bloq});
   }
+  const est=estoque(d);
+  for(const c of Object.keys(est.cores))cor(c); // cor só com estoque também aparece
   const linhas=[...cores.values()].map(o=>({...o,extrudado:o.fila+o.emb,carteira:o.P7+o.P4+o.outra}))
-   .map(o=>({...o,total:o.extrudado+o.carteira})).filter(o=>o.total>=0.5)
+   .map(o=>{const total=o.extrudado+o.carteira,e=est.cores[o.cor],ek=e?num(e.kg):null,te=tinta(o.extrudado),tc=tinta(o.carteira),tt=te+tc;
+    return {...o,total,tintaExt:te,tintaCart:tc,tintaTotal:tt,estoque:ek,estoqueEm:e?.em||null,saldoExt:(ek||0)-te,saldo:(ek||0)-tt}})
+   .filter(o=>o.total>=0.5||o.estoque!==null)
    .sort((a,b)=>b.total-a.total||a.cor.localeCompare(b.cor));
-  const soma=k=>linhas.reduce((s,o)=>s+o[k],0);
-  const tot={fila:soma('fila'),emb:soma('emb'),P7:soma('P7'),P4:soma('P4'),outra:soma('outra'),bloq:soma('bloq'),extrudado:soma('extrudado'),carteira:soma('carteira'),total:soma('total')};
-  return {linhas,tot,carteiraFonte:cart.fonte,carteiraEm:cart.em,semCor:aviso};
+  const soma=k=>linhas.reduce((s,o)=>s+num(o[k]),0);
+  const tot={fila:soma('fila'),emb:soma('emb'),P7:soma('P7'),P4:soma('P4'),outra:soma('outra'),bloq:soma('bloq'),extrudado:soma('extrudado'),carteira:soma('carteira'),total:soma('total'),
+   tintaExt:soma('tintaExt'),tintaCart:soma('tintaCart'),tintaTotal:soma('tintaTotal'),estoque:soma('estoque'),
+   faltaExt:linhas.reduce((s,o)=>s+Math.max(0,-o.saldoExt),0),falta:linhas.reduce((s,o)=>s+Math.max(0,-o.saldo),0)};
+  return {linhas,tot,carteiraFonte:cart.fonte,carteiraEm:cart.em,semCor:aviso,estoqueEm:est.em};
  }
-
- function consumoSalvo(){try{const o=JSON.parse(localStorage.getItem(CHAVE_CONSUMO)||'{}');return o&&typeof o==='object'?o:{}}catch(e){return {}}}
- function guardaConsumo(o){try{localStorage.setItem(CHAVE_CONSUMO,JSON.stringify(o))}catch(e){}}
 
  const CSS=`.nt-wrap{font-family:inherit;color:#1B2430}
 .nt-wrap .nt-title{background:#1B2430;color:#fff;padding:14px 18px;border-radius:8px;font-size:22px;font-weight:800;letter-spacing:.5px}
@@ -94,52 +103,118 @@
 .nt-wrap details h4{margin:10px 0 4px;font-size:13px}
 @media(max-width:800px){.nt-wrap .nt-title{font-size:18px}.nt-wrap table{font-size:12px}.nt-wrap .tbl{overflow-x:auto}}`;
 
- function render(host,ctx){
-  const d=ctx.data||{};
-  const r=calcular(d);
-  let consumo=consumoSalvo();
-  const desenhar=()=>{
-   const temCons=r.linhas.some(o=>num(consumo[o.cor]??consumo['*'])>0);
-   const cons=o=>num(consumo[o.cor]??consumo['*']);
-   const tinta=(o,kg)=>cons(o)*kg/1000;
-   const totTinta=k=>r.linhas.reduce((s,o)=>s+tinta(o,o[k]),0);
-   const maxT=Math.max(1,...r.linhas.map(o=>o.total));
-   const atual=d.resumo?.[0]?.data||'',carteiraEm=br(r.carteiraEm);
-   let h='<style>'+CSS+'</style><div class="nt-wrap">';
-   h+='<div class="nt-title">NECESSIDADE DE TINTA — POR COR<small>Kg de perfil a pintar. Já extrudado = fila de pintura + perfil pintado na fila de embalagem (posição '+esc(br(atual)||'publicada')+'). Carteira = só o que falta extrudar'+(carteiraEm?' (carteira de '+esc(carteiraEm)+')':'')+'.</small></div>';
-   const card=(t,v,extra,cls)=>'<div class="nt-card'+(cls?' '+cls:'')+'"><span>'+t+'</span><b>'+fmt(v)+' kg</b>'+(extra?'<span>'+extra+'</span>':'')+'</div>';
-   h+='<div class="nt-cards">'+card('JÁ EXTRUDADO (AGUARDANDO PINTURA)',r.tot.extrudado,'fila '+fmt(r.tot.fila)+' · embalagem '+fmt(r.tot.emb)+(temCons?' · tinta '+fmt(totTinta('extrudado'))+' kg':''))
-    +card('CARTEIRA A EXTRUDAR (PINTADO)',r.tot.carteira,'P7 '+fmt(r.tot.P7)+' · P4 '+fmt(r.tot.P4)+(r.tot.outra>=0.5?' · sem prensa '+fmt(r.tot.outra):'')+(temCons?' · tinta '+fmt(totTinta('carteira'))+' kg':''))
-    +card('TOTAL A PINTAR',r.tot.total,r.linhas.length+' cor(es)'+(temCons?' · tinta '+fmt(totTinta('total'))+' kg':''),'tot')+'</div>';
-   h+='<div class="nt-tools"><label>Consumo de tinta (kg por tonelada de perfil) — todas as cores<input type="number" min="0" step="0.1" data-nt-cons="*" value="'+esc(consumo['*']??'')+'" placeholder="ex.: 12"></label><span class="nt-note" style="margin:0">Deixe em branco para ver só kg de perfil. Se uma cor tiver consumo diferente, digite na linha dela. O valor fica salvo neste navegador.</span></div>';
-   if(r.semCor.length)h+='<div class="nt-warn">A publicação não traz a cor da fila de pintura de: <b>'+r.semCor.map(esc).join(', ')+'</b>. Esse peso aparece em '+SEM_COR+'.</div>';
-   h+='<div class="tbl"><table><thead><tr><th rowspan="2">Cor</th><th class="g ext" colspan="3">JÁ EXTRUDADO</th><th class="g cart" colspan="3">CARTEIRA A EXTRUDAR</th><th rowspan="2" class="n">TOTAL kg perfil</th><th rowspan="2">%</th><th rowspan="2" class="n">Consumo<br>kg/t</th>'+(temCons?'<th rowspan="2" class="n">TINTA kg<br>extrudado</th><th rowspan="2" class="n">TINTA kg<br>carteira</th><th rowspan="2" class="n">TINTA kg<br>total</th>':'')+'</tr>'
-    +'<tr><th class="n ext">Fila de pintura</th><th class="n ext">Fila de embalagem</th><th class="n ext">Subtotal</th><th class="n cart"><span class="maq p7">P7</span></th><th class="n cart"><span class="maq p4">P4</span></th><th class="n cart">Subtotal</th></tr></thead><tbody>';
-   for(const o of r.linhas){
-    const p=r.tot.total?o.total/r.tot.total:0;
-    h+='<tr><td><span class="cor">'+esc(o.cor)+'</span></td><td class="n">'+(o.fila>=0.5?fmt(o.fila):'')+'</td><td class="n">'+(o.emb>=0.5?fmt(o.emb):'')+'</td><td class="n sub">'+fmt(o.extrudado)+'</td>'
-     +'<td class="n">'+(o.P7>=0.5?fmt(o.P7):'')+'</td><td class="n">'+(o.P4>=0.5?fmt(o.P4):'')+(o.outra>=0.5?' <small title="Sem prensa definida">+'+fmt(o.outra)+'</small>':'')+'</td><td class="n sub">'+fmt(o.carteira)+(o.bloq>=0.5?'<br><small class="al" title="Itens com BLOQUEIO PCP (não fatura)">bloq. '+fmt(o.bloq)+'</small>':'')+'</td>'
-     +'<td class="n tt">'+fmt(o.total)+'</td><td><div class="bar" title="'+(100*p).toFixed(1)+'%"><i style="width:'+(100*o.total/maxT).toFixed(1)+'%"></i></div>'+(100*p).toFixed(0)+'%</td>'
-     +'<td class="n"><input type="number" min="0" step="0.1" style="width:70px" data-nt-cons="'+esc(o.cor)+'" value="'+esc(consumo[o.cor]??'')+'" placeholder="'+esc(consumo['*']??'')+'"></td>'
-     +(temCons?'<td class="n">'+(cons(o)?fmt(tinta(o,o.extrudado)):'—')+'</td><td class="n">'+(cons(o)?fmt(tinta(o,o.carteira)):'—')+'</td><td class="n tt">'+(cons(o)?fmt(tinta(o,o.total)):'—')+'</td>':'')+'</tr>';
-   }
-   h+='<tr class="tot"><td>TOTAL</td><td class="n">'+fmt(r.tot.fila)+'</td><td class="n">'+fmt(r.tot.emb)+'</td><td class="n">'+fmt(r.tot.extrudado)+'</td><td class="n">'+fmt(r.tot.P7)+'</td><td class="n">'+fmt(r.tot.P4+r.tot.outra)+'</td><td class="n">'+fmt(r.tot.carteira)+'</td><td class="n">'+fmt(r.tot.total)+'</td><td>100%</td><td></td>'+(temCons?'<td class="n">'+fmt(totTinta('extrudado'))+'</td><td class="n">'+fmt(totTinta('carteira'))+'</td><td class="n">'+fmt(totTinta('total'))+'</td>':'')+'</tr></tbody></table></div>';
-   h+='<p class="nt-note">Fila de pintura = perfil já enviado para pintar (passou pelo apontamento de embalagem). Fila de embalagem = perfil pintado ainda antes da embalagem. Carteira = saldo dos itens pintados que ainda falta extrudar, pela prensa programada; extrudado aguardando pintura não entra na carteira. "'+COR_A_DEFINIR+'" = item marcado para pintura sem cor informada no pedido.</p>';
-   h+='<h3 style="margin:16px 0 6px">DETALHE POR COR</h3>';
-   for(const o of r.linhas){
-    const its=o.itens.slice().sort((a,b)=>String(a.entrega||'9').localeCompare(String(b.entrega||'9'))||b.kg-a.kg);
-    h+='<details><summary><span class="cor">'+esc(o.cor)+'</span> &nbsp;'+fmt(o.total)+' kg · já extrudado '+fmt(o.extrudado)+' · carteira '+fmt(o.carteira)+'</summary><div class="in">';
-    if(o.clientesFila.length)h+='<h4>Já extrudado</h4><table><thead><tr><th>Cliente</th><th>Onde está</th><th class="n">kg</th></tr></thead><tbody>'+o.clientesFila.slice().sort((a,b)=>b.kg-a.kg).map(x=>'<tr><td>'+esc(x.cliente)+'</td><td>'+esc(x.origem)+'</td><td class="n">'+fmt(x.kg)+'</td></tr>').join('')+'</tbody></table>';
-    if(its.length)h+='<h4>Carteira a extrudar</h4><table><thead><tr><th>Pedido/item</th><th>Cliente</th><th>Perfil</th><th class="n">Corte</th><th>Entrega</th><th>Prensa</th><th class="n">kg</th></tr></thead><tbody>'+its.map(x=>'<tr><td>'+esc(x.pedido+'/'+x.item)+(x.bloq?' <small class="al">bloq.</small>':'')+'</td><td>'+esc(x.cliente)+'</td><td>'+esc(x.perfil||'')+'</td><td class="n">'+esc(x.corte||'')+'</td><td>'+esc(br(x.entrega))+'</td><td>'+(x.prensa==='P7'||x.prensa==='P4'?'<span class="maq '+x.prensa.toLowerCase()+'">'+x.prensa+'</span>':esc(x.prensa))+'</td><td class="n">'+fmt(x.kg)+'</td></tr>').join('')+'</tbody></table>';
-    h+='</div></details>';
-   }
-   h+='</div>';
-   host.innerHTML=h;
-   host.querySelectorAll('[data-nt-cons]').forEach(inp=>inp.onchange=()=>{const k=inp.dataset.ntCons,v=inp.value.trim();if(v===''||!(num(v)>0))delete consumo[k];else consumo[k]=num(v);guardaConsumo(consumo);desenhar()});
-  };
-  desenhar();
+
+
+ /* Validação e gravação (chamada por centralViews.action). body.linhas: [{cor, kg}] — kg número ≥ 0; null/'' retira a cor do estoque. */
+ function aplicar(next,body){
+  const linhas=Array.isArray(body.linhas)?body.linhas:[];
+  if(!linhas.length)throw Error('Nenhum estoque alterado para salvar.');
+  if(linhas.length>80)throw Error('Linhas demais numa gravação.');
+  next._gestao??={};next._gestao.tintaEstoque??={};next._gestao.tintaEstoque.cores??={};
+  const map=next._gestao.tintaEstoque.cores,em=new Date().toISOString(),vistos=new Set(),res=[];
+  for(const l of linhas){
+   const c=up(l?.cor);
+   if(!COR_OK.test(c)||c===up(SEM_COR)||c==='NT')throw Error('Cor inválida: "'+(l?.cor??'')+'". Use o código da cor (ex.: BCO01).');
+   if(vistos.has(c))throw Error('Cor '+c+' repetida.');vistos.add(c);
+   if(l.kg===null||l.kg===undefined||l.kg===''){if(map[c]){delete map[c];res.push(c+' retirada')}continue}
+   const n=Number(l.kg);if(!Number.isFinite(n)||n<0||n>MAX_KG)throw Error('Estoque de '+c+' inválido (0 a '+fmt(MAX_KG)+' kg).');
+   const kg=Math.round(n*10)/10,antes=map[c]?num(map[c].kg):null;
+   map[c]={kg,em};res.push(c+' '+(antes===null?'':fmt(antes)+' → ')+fmt(kg)+' kg');
+  }
+  if(!res.length)throw Error('Nenhum estoque alterado para salvar.');
+  next._gestao.tintaEstoque.atualizadoEm=em;
+  return 'Estoque de tinta · '+res.join(' · ');
  }
 
- const api={calcular,render};
+ const CSS2=`.nt-wrap td.ok{color:#127A3A;font-weight:800}.nt-wrap td.neg{color:#B42318;font-weight:800;background:#FDECEA}
+.nt-wrap td.tnt{background:#FBF8F2}.nt-wrap th.tnt{background:#F7F2EA}.nt-wrap th.est{background:#E8F3EC}
+.nt-wrap .nt-card.falta b{color:#B42318}.nt-wrap .nt-card.okc b{color:#127A3A}
+.nt-wrap details.lan{border:2px solid #1B2430;margin:12px 0}.nt-wrap details.lan>summary{background:#1B2430;color:#fff;border-radius:4px}
+.nt-wrap details.lan input{width:110px;padding:5px;border:1px solid #9AA5B1;border-radius:4px;background:#FFFBE6}
+.nt-wrap details.lan input.c{width:120px;text-transform:uppercase;background:#fff}
+.nt-wrap .btn{background:#0F766E;color:#fff;border:0;border-radius:5px;padding:9px 18px;font-weight:800;cursor:pointer;margin-top:10px}
+.nt-wrap .btn:disabled{opacity:.5}
+.nt-wrap #nt-status{font-weight:700;margin:6px 0}.nt-wrap #nt-status.err{color:#B42318}.nt-wrap #nt-status.okm{color:#127A3A}`;
+
+ let aviso=null;
+ const dtHora=s=>{if(!s)return '';const d=new Date(s);return isNaN(d)?'':d.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})};
+ function render(host,ctx){
+  const d=ctx.data||{},owner=!!ctx.owner;
+  const r=calcular(d);
+  const atual=d.resumo?.[0]?.data||'',carteiraEm=br(r.carteiraEm);
+  const semCod=o=>o.cor===COR_A_DEFINIR||o.cor===SEM_COR;
+  const semEst=r.linhas.filter(o=>o.estoque===null&&o.total>=0.5&&!semCod(o));
+  let h='<style>'+CSS+CSS2+'</style><div class="nt-wrap">';
+  h+='<div class="nt-title">NECESSIDADE DE TINTA — POR COR<small>1 kg de tinta pinta '+RENDIMENTO+' kg de perfil. Já extrudado = fila de pintura + perfil pintado na fila de embalagem (posição '+esc(br(atual)||'publicada')+'). Carteira = só o que falta extrudar'+(carteiraEm?' (carteira de '+esc(carteiraEm)+')':'')+'.'+(r.estoqueEm?' Estoque de tinta lançado em '+esc(dtHora(r.estoqueEm))+'.':' Estoque de tinta ainda não lançado.')+'</small></div>';
+  h+='<p id="nt-status" role="status"'+(aviso?' class="okm"':'')+'>'+(aviso?esc(aviso):'')+'</p>';aviso=null;
+  const card=(t,v,extra,cls)=>'<div class="nt-card'+(cls?' '+cls:'')+'"><span>'+t+'</span><b>'+fmt(v)+' kg</b>'+(extra?'<span>'+extra+'</span>':'')+'</div>';
+  h+='<div class="nt-cards">'
+   +card('TINTA P/ O JÁ EXTRUDADO',r.tot.tintaExt,fmt(r.tot.extrudado)+' kg de perfil (fila '+fmt(r.tot.fila)+' · embalagem '+fmt(r.tot.emb)+')')
+   +card('TINTA P/ A CARTEIRA A EXTRUDAR',r.tot.tintaCart,fmt(r.tot.carteira)+' kg de perfil (P7 '+fmt(r.tot.P7)+' · P4 '+fmt(r.tot.P4+r.tot.outra)+')')
+   +card('TINTA TOTAL NECESSÁRIA',r.tot.tintaTotal,fmt(r.tot.total)+' kg de perfil em '+r.linhas.filter(o=>o.total>=0.5).length+' cor(es)','tot')
+   +card('ESTOQUE DE TINTA',r.tot.estoque,r.estoqueEm?'lançado em '+esc(dtHora(r.estoqueEm)):'não lançado')
+   +card('FALTA COMPRAR',r.tot.falta,'só p/ o já extrudado: '+fmt(r.tot.faltaExt)+' kg'+(semEst.length?' · '+semEst.length+' cor(es) sem estoque lançado contam como zero':''),r.tot.falta>=0.5?'falta':'okc')
+   +'</div>';
+  if(owner)h+=lancamento(r);
+  if(r.semCor.length)h+='<div class="nt-warn">A publicação não traz a cor da fila de pintura de: <b>'+r.semCor.map(esc).join(', ')+'</b>. Esse peso aparece em '+SEM_COR+'.</div>';
+  const sal=(v,temEst)=>'<td class="n '+(v<-0.5?'neg':'ok')+'"'+(temEst?'':' title="Estoque não lançado: conta como zero"')+'>'+(v<-0.5?'falta '+fmt(-v):fmt(v))+(temEst?'':'<br><small>sem estoque</small>')+'</td>';
+  h+='<div class="tbl"><table><thead><tr><th rowspan="2">Cor</th><th class="g ext" colspan="3">PERFIL JÁ EXTRUDADO (kg)</th><th class="g cart" colspan="3">PERFIL NA CARTEIRA A EXTRUDAR (kg)</th><th rowspan="2" class="n">TOTAL<br>perfil kg</th><th class="g tnt" colspan="3">TINTA NECESSÁRIA (kg)</th><th rowspan="2" class="n est">ESTOQUE<br>tinta kg</th><th class="g est" colspan="2">SALDO DE TINTA (kg)</th></tr>'
+   +'<tr><th class="n ext">Fila de pintura</th><th class="n ext">Fila de embalagem</th><th class="n ext">Subtotal</th><th class="n cart"><span class="maq p7">P7</span></th><th class="n cart"><span class="maq p4">P4</span></th><th class="n cart">Subtotal</th><th class="n tnt">Já extrudado</th><th class="n tnt">Carteira</th><th class="n tnt">Total</th><th class="n est">Após o já extrudado</th><th class="n est">Após tudo</th></tr></thead><tbody>';
+  const v=x=>x>=0.5?fmt(x):'';
+  for(const o of r.linhas){
+   const temEst=o.estoque!==null;
+   h+='<tr><td><span class="cor">'+esc(o.cor)+'</span></td><td class="n">'+v(o.fila)+'</td><td class="n">'+v(o.emb)+'</td><td class="n sub">'+fmt(o.extrudado)+'</td>'
+    +'<td class="n">'+v(o.P7)+'</td><td class="n">'+v(o.P4)+(o.outra>=0.5?' <small title="Sem prensa definida">+'+fmt(o.outra)+'</small>':'')+'</td><td class="n sub">'+fmt(o.carteira)+(o.bloq>=0.5?'<br><small class="al" title="Itens com BLOQUEIO PCP (não fatura)">bloq. '+fmt(o.bloq)+'</small>':'')+'</td>'
+    +'<td class="n tt">'+fmt(o.total)+'</td><td class="n tnt">'+v(o.tintaExt)+'</td><td class="n tnt">'+v(o.tintaCart)+'</td><td class="n tnt tt">'+fmt(o.tintaTotal)+'</td>'
+    +'<td class="n">'+(temEst?'<b>'+fmt(o.estoque)+'</b>':semCod(o)?'':'—')+'</td>'
+    +(semCod(o)?'<td colspan="2"><small>defina a cor no pedido</small></td>':sal(o.saldoExt,temEst)+sal(o.saldo,temEst))+'</tr>';
+  }
+  h+='<tr class="tot"><td>TOTAL</td><td class="n">'+fmt(r.tot.fila)+'</td><td class="n">'+fmt(r.tot.emb)+'</td><td class="n">'+fmt(r.tot.extrudado)+'</td><td class="n">'+fmt(r.tot.P7)+'</td><td class="n">'+fmt(r.tot.P4+r.tot.outra)+'</td><td class="n">'+fmt(r.tot.carteira)+'</td><td class="n">'+fmt(r.tot.total)+'</td><td class="n">'+fmt(r.tot.tintaExt)+'</td><td class="n">'+fmt(r.tot.tintaCart)+'</td><td class="n">'+fmt(r.tot.tintaTotal)+'</td><td class="n">'+fmt(r.tot.estoque)+'</td><td class="n">'+(r.tot.faltaExt>=0.5?'falta '+fmt(r.tot.faltaExt):'')+'</td><td class="n">'+(r.tot.falta>=0.5?'falta '+fmt(r.tot.falta):'')+'</td></tr></tbody></table></div>';
+  h+='<p class="nt-note">Tinta = kg de perfil ÷ '+RENDIMENTO+'. Saldo após o já extrudado = estoque − tinta do perfil que já está nas filas. Saldo após tudo = estoque − tinta do já extrudado e da carteira. Falta comprar = soma das cores com saldo negativo (a sobra de uma cor não cobre outra). Cor sem estoque lançado conta como zero. Fila de pintura = perfil já enviado para pintar (passou pelo apontamento de embalagem); fila de embalagem = perfil pintado ainda antes da embalagem; carteira = saldo dos itens pintados que ainda falta extrudar (extrudado aguardando pintura não entra). "'+COR_A_DEFINIR+'" = item marcado para pintura sem cor no pedido.</p>';
+  h+='<h3 style="margin:16px 0 6px">DETALHE POR COR</h3>';
+  for(const o of r.linhas){if(o.total<0.5)continue;
+   const its=o.itens.slice().sort((a,b)=>String(a.entrega||'9').localeCompare(String(b.entrega||'9'))||b.kg-a.kg);
+   h+='<details><summary><span class="cor">'+esc(o.cor)+'</span> &nbsp;'+fmt(o.total)+' kg de perfil · tinta '+fmt(o.tintaTotal)+' kg · já extrudado '+fmt(o.extrudado)+' · carteira '+fmt(o.carteira)+'</summary><div class="in">';
+   if(o.clientesFila.length)h+='<h4>Já extrudado</h4><table><thead><tr><th>Cliente</th><th>Onde está</th><th class="n">kg perfil</th><th class="n">kg tinta</th></tr></thead><tbody>'+o.clientesFila.slice().sort((a,b)=>b.kg-a.kg).map(x=>'<tr><td>'+esc(x.cliente)+'</td><td>'+esc(x.origem)+'</td><td class="n">'+fmt(x.kg)+'</td><td class="n">'+fmt(tinta(x.kg))+'</td></tr>').join('')+'</tbody></table>';
+   if(its.length)h+='<h4>Carteira a extrudar</h4><table><thead><tr><th>Pedido/item</th><th>Cliente</th><th>Perfil</th><th class="n">Corte</th><th>Entrega</th><th>Prensa</th><th class="n">kg perfil</th><th class="n">kg tinta</th></tr></thead><tbody>'+its.map(x=>'<tr><td>'+esc(x.pedido+'/'+x.item)+(x.bloq?' <small class="al">bloq.</small>':'')+'</td><td>'+esc(x.cliente)+'</td><td>'+esc(x.perfil||'')+'</td><td class="n">'+esc(x.corte||'')+'</td><td>'+esc(br(x.entrega))+'</td><td>'+(x.prensa==='P7'||x.prensa==='P4'?'<span class="maq '+x.prensa.toLowerCase()+'">'+x.prensa+'</span>':esc(x.prensa))+'</td><td class="n">'+fmt(x.kg)+'</td><td class="n">'+fmt(tinta(x.kg))+'</td></tr>').join('')+'</tbody></table>';
+   h+='</div></details>';
+  }
+  h+='</div>';
+  host.innerHTML=h;
+  if(owner)ligar(host,d);
+ }
+
+ /* Quadro de lançamento (só o owner): uma linha por cor conhecida + linhas para cor nova. */
+ function lancamento(r){
+  const cores=r.linhas.filter(o=>o.cor!==COR_A_DEFINIR&&o.cor!==SEM_COR);
+  let h='<details class="lan"'+(r.estoqueEm?'':' open')+'><summary>LANÇAR ESTOQUE DE TINTA (kg por cor) — só Edvaldo</summary><div class="in"><p class="nt-note">Digite o estoque atual de cada cor em kg de tinta e clique SALVAR uma vez. Campo em branco mantém o valor que já está gravado. Para tirar uma cor, marque "retirar". Cor que não aparece na lista: use as linhas de cor nova.</p>'
+   +'<table><thead><tr><th>Cor</th><th class="n">Estoque gravado</th><th>Lançado em</th><th>Novo estoque (kg)</th><th>Retirar</th></tr></thead><tbody>';
+  for(const o of cores)h+='<tr data-nt-row="'+esc(o.cor)+'"><td><span class="cor">'+esc(o.cor)+'</span></td><td class="n">'+(o.estoque!==null?fmt(o.estoque):'—')+'</td><td>'+esc(dtHora(o.estoqueEm))+'</td><td><input type="number" min="0" max="'+MAX_KG+'" step="0.1" data-nt-kg></td><td>'+(o.estoque!==null?'<input type="checkbox" data-nt-del style="width:auto">':'')+'</td></tr>';
+  for(let i=0;i<3;i++)h+='<tr data-nt-row=""><td><input class="c" maxlength="25" placeholder="cor nova" data-nt-cor></td><td></td><td></td><td><input type="number" min="0" max="'+MAX_KG+'" step="0.1" data-nt-kg></td><td></td></tr>';
+  return h+'</tbody></table><button type="button" class="btn" data-nt-salvar>SALVAR ESTOQUE DE TINTA</button></div></details>';
+ }
+ function ligar(host,d){
+  const b=host.querySelector('[data-nt-salvar]');if(!b)return;
+  const st=host.querySelector('#nt-status'),msg=(t,ok)=>{st.textContent=t;st.className=ok?'okm':'err'};
+  b.onclick=async()=>{
+   const linhas=[];
+   try{
+    for(const tr of host.querySelectorAll('[data-nt-row]')){
+     const cor=tr.dataset.ntRow||up(tr.querySelector('[data-nt-cor]')?.value),kg=tr.querySelector('[data-nt-kg]').value.trim(),del=tr.querySelector('[data-nt-del]')?.checked;
+     if(del){linhas.push({cor,kg:null});continue}
+     if(kg==='')continue;
+     if(!cor)throw Error('Informe a cor da linha nova com '+kg+' kg.');
+     linhas.push({cor,kg:Number(kg)});
+    }
+    if(!linhas.length)throw Error('Nenhum estoque digitado.');
+    aplicar({_gestao:{tintaEstoque:structuredClone(d._gestao?.tintaEstoque||{})}},{linhas}); // confere antes de publicar (mesma validação da gravação)
+   }catch(e){msg(e.message,false);return}
+   host.querySelectorAll('button,input').forEach(x=>x.disabled=true);msg('Salvando e publicando…',true);
+   try{aviso='SALVO E PUBLICADO: estoque de tinta de '+linhas.length+' cor(es).';await window.centralCloud.save({action:'tinta_estoque',linhas,obs:'Lançamento na aba Necessidade de tinta'});}
+   catch(e){aviso=null;msg(e.message,false);host.querySelectorAll('button,input').forEach(x=>x.disabled=false)}
+  };
+ }
+
+ const api={calcular,render,aplicar,RENDIMENTO};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.necessidadeTinta=api;
 })(typeof self!=='undefined'?self:this);

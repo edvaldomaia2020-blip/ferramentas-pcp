@@ -79,6 +79,8 @@
    if(!window.previaView)throw Error('Tela da prévia não carregou.');next._gestao.previa=window.previaView.validar(body.previa);const n=next._gestao.previa.programacao.length;body={...body,obs:'Prévia de faturamento · '+n+' linha(s) de programação · '+body.obs};delete body.previa;
   }else if(body.action==='pintura_producao'){
    if(!window.pinturaProducao)throw Error('Quadro da pintura não carregou.');body={...body,obs:window.pinturaProducao.aplicar(next,body)+' · '+body.obs};
+  }else if(body.action==='tinta_estoque'){
+   if(!window.necessidadeTinta)throw Error('Tela de necessidade de tinta não carregou.');body={...body,obs:window.necessidadeTinta.aplicar(next,body)+' · '+body.obs};
   }else if(body.action!=='confirmar_publicacao')throw Error('Ação inválida.');
   next._cloud_history=[{at:new Date().toISOString(),action:body.action,reason:body.obs},...(next._cloud_history||[])].slice(0,200);return next;
  }
@@ -115,7 +117,7 @@
    host.querySelector('#cv-search').onclick=()=>{filter=host.querySelector('#cv-filter').value;press=host.querySelector('#cv-press').value;render(active,host,context)};
    if(owner){append('<form class="cv-form" id="cv-plan"><h3>PROGRAMAR ITEM</h3><div class="cv-tools"><label>Item<select name="chave">'+items.map(x=>'<option value="'+esc(x.chave)+'">'+esc(x.pedido+'/'+x.item+' · '+x.cliente+' · '+x.perfil)+'</option>').join('')+'</select></label><label>Data<input name="data" type="date" required min="'+dayNow()+'"></label><label>Prensa<select name="prensa"><option>P7</option><option>P4</option></select></label><label>kg<input name="kg" type="number" min=".001" step=".001" required></label><label>Prioridade<input name="prioridade" type="number" min="0" step="1" value="0"></label><label>Status<select name="status"><option>LIBERADO P/ PROGRAMAR</option><option>AGUARDANDO LIBERAÇÃO PCP</option></select></label><label>Segurar<input name="segurar" type="checkbox"></label><label>Motivo<input name="obs" required></label><button>SALVAR E PUBLICAR</button></div></form>');const form=host.querySelector('#cv-plan');form.onsubmit=e=>{e.preventDefault();const v=Object.fromEntries(new FormData(form));save({...v,action:'programacao',segurar:form.elements.segurar.checked})};}
   }else if(key==='tinta'){
-   if(!window.necessidadeTinta)throw Error('Tela de necessidade de tinta não carregou.');window.necessidadeTinta.render(host,ctx);
+   if(!window.necessidadeTinta)throw Error('Tela de necessidade de tinta não carregou.');window.necessidadeTinta.render(host,{...ctx,owner});
   }else if(key==='previa'||key==='montar'){
    window.previaView.render(host,ctx,{esc,num,table,save,show},key==='montar'?'montar':'consulta');
   }else if(key==='historico'){
