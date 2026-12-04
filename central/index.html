@@ -14,7 +14,7 @@
 <script src="./distribuir-dezembro.js?v=3"></script>
 <link rel="stylesheet" href="./padrao-maquinas.css?v=1">
 <script src="./previa-view.js?v=52"></script>
-<script src="./pintura-producao.js?v=2"></script>
+<script src="./pintura-producao.js?v=4"></script>
 <script src="./cloud-views.js?v=14"></script>
 <style>#robot-completion{position:fixed;right:20px;bottom:20px;z-index:10000;width:min(440px,calc(100vw - 40px));background:white;border:3px solid #167c55;border-radius:10px;padding:18px;box-shadow:0 8px 40px #0005;color:#19344f;font-size:16px}#robot-completion.warn{border-color:#bf8615}#robot-completion.fail{border-color:#b42318}#robot-completion h2{font-size:21px;margin:0 0 10px}#robot-completion p{white-space:pre-wrap;line-height:1.5}#robot-completion button{float:right}#robot-completion-log{max-height:180px;overflow:auto;margin-top:12px}</style>
 <section id="robot-completion" role="alert" aria-live="assertive" hidden><h2></h2><p></p><button type="button">ENTENDI</button><div style="clear:both"></div><details><summary>Avisos desta sessão</summary><div id="robot-completion-log"></div></details></section>
@@ -75,11 +75,13 @@ function ligarPrevia(html,snap){try{
  return html.replace(/(<script[^>]*id="pcp-base"[^>]*>)[\s\S]*?(<\/script>)/,(_,a,b)=>a+payload+b);
 }catch(e){console.warn('prévia não ligada ao quadro',e);return html}}
 // PRODUÇÃO DA PINTURA na Reunião Diária (04/12/2026): quadro injetado na cópia exibida; o lançamento vem do iframe e grava como ação da Central.
-function ligarPintura(html,snap){return window.pinturaProducao?window.pinturaProducao.injetar(html,snap,auth.currentUser?.uid===OWNER):html}
+let pinturaAviso=null;
+function ligarPintura(html,snap){if(!window.pinturaProducao)return html;const o=pinturaAviso?{aberto:true,aviso:pinturaAviso}:{};pinturaAviso=null;return window.pinturaProducao.injetar(html,snap,auth.currentUser?.uid===OWNER,o)}
 window.addEventListener('message',async e=>{const fr=el('panel');if(e.source!==fr.contentWindow||e.data?.type!=='pintura-producao')return;
  const erro=msg=>{try{fr.contentWindow.postMessage({type:'pintura-producao-erro',msg},'*')}catch(_){}el('message').textContent=msg};
  if(auth.currentUser?.uid!==OWNER)return erro('Somente Edvaldo pode lançar a produção da pintura.');
- try{await window.centralCloud.save({action:'pintura_producao',data:String(e.data.data||''),kg:e.data.kg,obs:'Lançamento manual na Reunião Diária'});el('message').textContent='PRODUÇÃO DA PINTURA SALVA E PUBLICADA · '+el('message').textContent}catch(err){erro(err.message)}});
+ const linhas=Array.isArray(e.data.linhas)?e.data.linhas.slice(0,62).map(x=>({data:String(x?.data||''),dia:x?.dia??null,noite:x?.noite??null})):[];
+ try{pinturaAviso='SALVO E PUBLICADO ('+linhas.length+' dia'+(linhas.length>1?'s':'')+').';await window.centralCloud.save({action:'pintura_producao',linhas,obs:'Lançamento na Reunião Diária'});}catch(err){pinturaAviso=null;erro(err.message)}});
 window.centralCloud={context:null,async history(){const rows=await getDocs(query(collection(db,'central_publicacoes'),orderBy('publicadoEm','desc'),limit(20)));return rows.docs.map(x=>x.data());},async save(body){
  if(saving)throw Error('Uma gravação já está em andamento.');
  if(auth.currentUser?.uid!==OWNER)throw Error('Somente Edvaldo pode salvar e publicar.');
