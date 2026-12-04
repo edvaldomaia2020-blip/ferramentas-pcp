@@ -19,9 +19,9 @@
  const fmt=x=>Math.round(num(x)).toLocaleString('pt-BR');
  const br=d=>{d=String(d||'').slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(d)?d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(2,4):''};
  /* Cores da PLANILHA GERAL DE TINTAS (Extrucolor, inventário de 04/12/2026): a linha N da planilha é a cor xxN do sistema
-    (BCO = branco RAL 9003, PPF = preto fosco RAL 9005, PSB = preto semi-brilho). Sempre aparecem no quadro, mesmo sem necessidade. */
+    (BCO = branco RAL 9003, PPF = preto fosco RAL 9005, PSB = preto semi-brilho; códigos PSB06, PPF07, PPF08 e BCO10 aprovados pelo Edvaldo 04/12; BCO04 = tinta de teste da Luminaço). Sempre aparecem no quadro, mesmo sem necessidade. */
  const CATALOGO=[
-  ['BCO01','RAL 9003.01','Padrão',1525],['BCO02','RAL 9003.02','Quality / Fenix',1575],['BCO03','RAL 9003.03','MGM',625],['BCO04','RAL 9005.04','',0],
+  ['BCO01','RAL 9003.01','Padrão',1525],['BCO02','RAL 9003.02','Quality / Fenix',1575],['BCO03','RAL 9003.03','MGM',625],['BCO04','teste','Tinta de teste da Luminaço',0],
   ['PPF05','RAL 9005.05','Padrão',2100],['PSB06','RAL 9005.06','Freedom',550],['PPF07','RAL 9005.07','Alumil',350],['PPF08','RAL 9005.08','Alumínio Salvador',875],
   ['BCO09','RAL 9003.09','Alumínio Salvador / Top Luz / Líder',575],['BCO10','RAL 9003.10','Prado',375],['BCO11','RAL 9003.11','Pronto',2125]];
  const INVENTARIO_EM='04/12/2026';
