@@ -74,12 +74,24 @@
  function bloco(snap,owner,opts={}){
   const map=dias(snap),todos=Object.keys(map).filter(okDate).sort(),h=hoje();
   const mes=h.slice(0,7),nomeMes=m=>MESES[Number(m.slice(5,7))-1]+'/'+m.slice(0,4);
-  const doMes=todos.filter(d=>d.startsWith(mes)),tot=doMes.reduce((s,d)=>s+Number(map[d].kg||0),0),dl=doMes.filter(d=>Number(map[d].kg)>0).length,med=dl?tot/dl:0;
-  const ref=diaRef(snap,todos,h),er=map[ref],capRef=capDe(snap,ref)||capPadrao(snap);
-  let out='<section class="ppint" id="ppint"><div class="ppint-head"><h3>PRODUÇÃO DA PINTURA</h3><span class="ppint-mesnome">'+nomeMes(mes)+'</span></div>'
-   +'<div class="ppint-cards">'
-   +'<div class="ppint-card"><span>ÚLTIMO DIA ÚTIL · '+br(ref).slice(0,5)+' ('+SEM[wd(ref)]+')</span>'+(er?'<b>'+kgf(er.kg)+' kg</b><small>'+(er.dia!==undefined?'Dia '+kgf(er.dia)+' · Noite '+kgf(er.noite)+' · ':'')+Math.round(100*Number(er.kg||0)/capRef)+'% da capacidade de '+kgf(capRef)+' kg</small>':'<b class="ppint-sem">não lançado</b><small>aguardando o lançamento do PCP</small>')+'</div>'
-   +'<div class="ppint-card ppint-total"><span>TOTAL DO MÊS</span><b>'+kgf(tot)+' kg</b><small>'+(dl?dl+' dia'+(dl>1?'s':'')+' · média '+kgf(med)+' kg/dia':'nenhum dia lançado')+'</small></div>'
+  const doMes=todos.filter(d=>d.startsWith(mes)&&d<h);
+  const ref=diaRef(snap,todos,h),er=map[ref];
+  // mesmo formato dos resultados das prensas (01 último dia / 02 acumulado do mês), nas cores da PINTURA (branco, borda cinza)
+  const turnoDe=(e,t)=>e?(e.dia===undefined?(t==='dia'?Number(e.kg)||0:null):Number(e[t])||0):null;
+  const card=(nome,prod,cap,tot)=>'<article class="productioncard ppint-pc'+(tot?' ppint-tt':'')+'"><div class="prname">'+nome+'</div><div class="pweights">'
+   +'<div><div class="plabel">Produzido</div><div class="pvalue">'+(prod===null?'—':kgf(prod)+' <small>kg</small>')+'</div></div>'
+   +'<div><div class="plabel">Capacidade</div><div class="pvalue">'+(cap?kgf(cap)+' <small>kg</small>':'—')+'</div></div></div>'
+   +'<div class="yield"><span class="yieldlabel">% da capacidade</span><strong>'+(prod!==null&&cap?Math.round(100*prod/cap)+'%':'—')+'</strong></div></article>';
+  const capR=capDe(snap,ref)||capPadrao(snap);
+  const dD=turnoDe(er,'dia'),dN=turnoDe(er,'noite');
+  let mD=0,mN=0,mT=0,mC=0,semTurno=false;for(const d of doMes){const e=map[d],c=capDe(snap,d)||capPadrao(snap);mT+=Number(e.kg)||0;mC+=c;if(e.dia===undefined)semTurno=true;else{mD+=Number(e.dia)||0;mN+=Number(e.noite)||0}}
+  const ini=doMes[0]||mes+'-01',fim=doMes[doMes.length-1]||ref;
+  let out='<div class="exec ppint-exec" id="ppint">'
+   +'<div class="productionoverview ppint-ov">'
+   +'<div><div class="sectionlabel">PINTURA · Resultado do último dia útil · '+br(ref)+(er?'':' · não lançado')+'</div><div class="prodgrid">'
+   +card('TURNO DIA',dD,capR/2)+card('TURNO NOITE',er&&er.dia===undefined?null:dN,capR/2)+card('PINTURA · DIA + NOITE',er?Number(er.kg)||0:null,capR,true)+'</div></div>'
+   +'<div><div class="sectionlabel">PINTURA · Acumulado do mês · '+(doMes.length?br(ini)+' a '+br(fim)+' · '+doMes.length+' dia'+(doMes.length>1?'s':'')+' lançado'+(doMes.length>1?'s':''):'nenhum dia lançado')+'</div><div class="prodgrid">'
+   +card('TURNO DIA',doMes.length&&!semTurno?mD:null,mC/2)+card('TURNO NOITE',doMes.length&&!semTurno?mN:null,mC/2)+card('PINTURA · DIA + NOITE',doMes.length?mT:null,mC,true)+'</div></div>'
    +'</div>';
   if(owner){
    // mês atual e, até o dia 10 (ou se já tiver lançamento), o anterior para completar o fechamento
@@ -101,10 +113,15 @@
    }
    out+='<div class="ppint-bar"><button type="button" id="ppint-salvar">SALVAR</button><span id="ppint-aviso" role="status"'+(opts.aviso?' class="ok"':'')+'>'+esc(opts.aviso||'Dias futuros ficam bloqueados. Apagar os dois turnos de um dia retira o lançamento.')+'</span></div></details>';
   }
-  return out+'</section>';
+  return out+'</div>';
  }
 
- const CSS='<style>.ppint{background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:14px 16px;margin:12px 0;color:#1f2937;font-family:inherit}'
+ const CSS='<style>'
+  +'#daily .productioncard.ppint-pc{background:#fff;border:1px solid #9AA5B1;color:#1B2430}#daily .productioncard.ppint-pc .prname{background:#fff;color:#1B2430;border-bottom:1px solid #9AA5B1}'
+  +'#daily .productioncard.ppint-pc.ppint-tt{border-width:2px;border-color:#6B7684}#daily .productioncard.ppint-pc.ppint-tt .prname{background:#E5E8EC;color:#1B2430}'
+  +'#daily .productioncard.ppint-pc .pvalue{color:#1B2430}#daily .productioncard.ppint-pc .plabel,#daily .productioncard.ppint-pc .yieldlabel{color:#595959}'
+  +'.ppint-exec{margin:8px 0}.ppint-exec .ppint-lanc{background:#fff}'
+  +'.ppint{background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:14px 16px;margin:12px 0;color:#1f2937;font-family:inherit}'
   +'.ppint-head{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-bottom:10px}.ppint-head h3{margin:0;font-size:16px;letter-spacing:.5px}.ppint-mesnome{font-weight:600;color:#475569}'
   +'.ppint-cards{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px}.ppint-card{flex:1 1 220px;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;background:#f8fafc}'
   +'.ppint-card span{display:block;font-size:11px;font-weight:700;color:#64748b;letter-spacing:.4px}.ppint-card b{display:block;font-size:28px;margin-top:2px}.ppint-card b.ppint-sem{font-size:20px;color:#92400e}.ppint-card small{color:#64748b;font-size:12px}'
@@ -120,6 +137,10 @@
   +'.ppint-bar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin:10px 0 4px}#ppint #ppint-salvar{padding:9px 22px;border:0;border-radius:5px;background:#0F766E;color:#fff;font-weight:700;cursor:pointer}'
   +'#ppint #ppint-salvar:disabled{opacity:.6;cursor:wait}#ppint-aviso{font-size:12px;color:#475569;flex:1 1 220px}#ppint-aviso.erro{color:#b91c1c;font-weight:700}#ppint-aviso.ok{color:#047857;font-weight:700}</style>';
  // número digitado: aceita 4300 · 4.300 · 4300,5 · 4.300,5
+ // leva o quadro para logo abaixo dos resultados das prensas quando a Reunião termina de desenhar
+ const MOVE='<script>(()=>{const ini=()=>{const q=document.getElementById("ppint"),dash=document.getElementById("resumo-dash");if(!q||!dash)return;'
+  +'const go=()=>{const ov=[...dash.querySelectorAll(".productionoverview")].find(x=>!x.closest("#ppint"));if(ov&&ov.nextElementSibling!==q)ov.after(q)};'
+  +'go();new MutationObserver(go).observe(dash,{childList:true,subtree:true})};if(document.readyState==="loading")addEventListener("DOMContentLoaded",ini);else ini()})();<\/script>'; // segue vigiando: se a Reunião redesenhar, o quadro volta para o lugar
  const JS='<script>(()=>{const s=document.getElementById("ppint"),bt=document.getElementById("ppint-salvar"),av=document.getElementById("ppint-aviso");if(!s||!bt)return;'
   +'const num=v=>{v=String(v).trim().replace(/\\s/g,"");if(v==="")return null;if(v.includes(","))v=v.replace(/\\./g,"").replace(",",".");else if(/^\\d{1,3}(\\.\\d{3})+$/.test(v))v=v.replace(/\\./g,"");const n=Number(v);return Number.isFinite(n)&&n>=0?n:NaN};'
   +'const fmt=n=>Math.round(n).toLocaleString("pt-BR");'
@@ -138,7 +159,7 @@
  /* Coloca o quadro no topo da Reunião Diária da cópia exibida (a publicação gravada não muda).
     opts.aberto/opts.aviso: depois de um SALVAR, a página principal recarrega com o quadro aberto e o aviso. */
  function injetar(html,snap,owner,opts){try{
-  const q=CSS+bloco(snap,owner,opts||{})+JS;
+  const q=CSS+bloco(snap,owner,opts||{})+JS+MOVE;
   if(/<div[^>]*id="resumo-dash"/.test(html))return html.replace(/<div[^>]*id="resumo-dash"/,m=>q+m);
   if(/<section[^>]*id="pg-resumo"[^>]*>/.test(html))return html.replace(/(<section[^>]*id="pg-resumo"[^>]*>)/,m=>m+q);
   return html;
