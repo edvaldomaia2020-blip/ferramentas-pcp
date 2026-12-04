@@ -81,6 +81,8 @@
    if(!window.pinturaProducao)throw Error('Quadro da pintura não carregou.');body={...body,obs:window.pinturaProducao.aplicar(next,body)+' · '+body.obs};
   }else if(body.action==='tinta_estoque'){
    if(!window.necessidadeTinta)throw Error('Tela de necessidade de tinta não carregou.');body={...body,obs:window.necessidadeTinta.aplicar(next,body)+' · '+body.obs};
+  }else if(body.action==='tinta_solicitacoes'){
+   if(!window.necessidadeTinta)throw Error('Tela de necessidade de tinta não carregou.');body={...body,obs:window.necessidadeTinta.aplicarSol(next,body)+' · '+body.obs};
   }else if(body.action!=='confirmar_publicacao')throw Error('Ação inválida.');
   next._cloud_history=[{at:new Date().toISOString(),action:body.action,reason:body.obs},...(next._cloud_history||[])].slice(0,200);return next;
  }
