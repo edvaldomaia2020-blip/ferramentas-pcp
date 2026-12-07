@@ -4,7 +4,7 @@
 (()=>{
  'use strict';
  const PCT=new Set(['excesso_pedido_pct','fat_min_produzido','fat_min_embalado','pintura_tol_pct','fechar_pct_faturado']);
- const NOMES={fila_embalagem_dias_max:'Fila de embalagem: dias máximos sem resposta',fila_embalagem_min_kg:'Fila de embalagem: kg mínimo por item',excesso_pedido_pct:'Excesso de produção aceito no pedido (%)',fat_min_produzido:'Faturar quando faturável ≥ % do pedido',fat_min_embalado:'Faturar quando embalado ≥ % do produzido',pintura_tol_pct:'Tolerância de retorno da pintura (%)',tarugo_horas_min:'Alerta de tarugo abaixo de (horas)',fechar_pct_faturado:'Propor fechar saldo com faturado ≥ (%)'};
+ const NOMES={fila_embalagem_dias_max:'Fila de embalagem: dias máximos sem resposta',fila_embalagem_min_kg:'Fila de embalagem: kg mínimo por item',excesso_pedido_pct:'Excesso de produção aceito no pedido (%)',fat_min_produzido:'Faturar quando faturável ≥ % do pedido',fat_min_embalado:'Faturar quando embalado ≥ % do produzido',pintura_tol_pct:'Tolerância de retorno da pintura (%)',tarugo_horas_min:'Alerta de tarugo abaixo de (horas)',fechar_pct_faturado:'Propor fechar saldo com faturado ≥ (%)',saldo_pos_nf_max_kg:'Sobra depois de NF do pedido que sai do previsto (até kg)'};
  const DIAS=['seg','ter','qua','qui','sex'];
  function render(host,ctx){
   const {esc,num,table}=ctx;let st=null,R=null;
