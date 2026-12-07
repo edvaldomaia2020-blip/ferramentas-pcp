@@ -83,7 +83,9 @@
    if(!window.necessidadeTinta)throw Error('Tela de necessidade de tinta não carregou.');body={...body,obs:window.necessidadeTinta.aplicar(next,body)+' · '+body.obs};
   }else if(body.action==='tinta_solicitacoes'){
    if(!window.necessidadeTinta)throw Error('Tela de necessidade de tinta não carregou.');body={...body,obs:window.necessidadeTinta.aplicarSol(next,body)+' · '+body.obs};
-  }else if(body.action!=='confirmar_publicacao')throw Error('Ação inválida.');
+  }else if(body.action==='prensa_ferramenta'){
+    if(!window.prensaTroca)throw Error('Troca de prensa não carregou.');body={...body,obs:window.prensaTroca.aplicar(next,body)+' · '+body.obs};
+   }else if(body.action!=='confirmar_publicacao')throw Error('Ação inválida.');
   next._cloud_history=[{at:new Date().toISOString(),action:body.action,reason:body.obs},...(next._cloud_history||[])].slice(0,200);return next;
  }
  let active='',host=null,context=null,filter='',press='',day=dayNow();
