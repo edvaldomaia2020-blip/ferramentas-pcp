@@ -4,7 +4,7 @@
 (()=>{
  'use strict';
  const PCT=new Set(['excesso_pedido_pct','fat_min_produzido','fat_min_embalado','pintura_tol_pct','fechar_pct_faturado']);
- const NOMES={fila_embalagem_dias_max:'Fila de embalagem: dias máximos sem resposta',fila_embalagem_min_kg:'Fila de embalagem: kg mínimo por item',excesso_pedido_pct:'Excesso de produção aceito no pedido (%)',fat_min_produzido:'Faturar quando faturável ≥ % do pedido',fat_min_embalado:'Faturar quando embalado ≥ % do produzido',pintura_tol_pct:'Tolerância de retorno da pintura (%)',tarugo_horas_min:'Alerta de tarugo abaixo de (horas)',fechar_pct_faturado:'Propor fechar saldo com faturado ≥ (%)'};
+ const NOMES={fila_embalagem_dias_max:'Fila de embalagem: dias máximos sem resposta',fila_embalagem_min_kg:'Fila de embalagem: kg mínimo por item',excesso_pedido_pct:'Excesso de produção aceito no pedido (%)',fat_min_produzido:'Faturar quando faturável ≥ % do pedido',fat_min_embalado:'Faturar quando embalado ≥ % do produzido',pintura_tol_pct:'Tolerância de retorno da pintura (%)',tarugo_horas_min:'Alerta de tarugo abaixo de (horas)',fechar_pct_faturado:'Propor fechar saldo com faturado ≥ (%)',saldo_pos_nf_max_kg:'Sobra depois de NF do pedido que sai do previsto (até kg)'};
  const DIAS=['seg','ter','qua','qui','sex'];
  function render(host,ctx){
   const {esc,num,table}=ctx;let st=null,R=null;
@@ -27,7 +27,7 @@
   function doc(){
    const out={parametros:R.parametros,pedidos:{},clientes:{},grupos:{},nf_canceladas:L.nf.filter(x=>String(x.nf).trim()).map(x=>({nf:String(x.nf).trim(),obs:x.obs||''}))};
    for(const x of L.ped){const p=String(x.pedido).trim();if(!p)continue;if(out.pedidos[p])throw Error('Pedido '+p+' aparece duas vezes.');out.pedidos[p]={decisao:x.decisao,depende:String(x.depende||'').split(/[,; ]+/).filter(Boolean),obs:x.obs||'',em:x.em||'',origem:x.origem||'Central'}}
-   for(const x of L.cli){const n=String(x.nome).trim();if(!n)continue;out.clientes[n]={carga_min_kg:x.carga_min_kg,aceita_parcial:!!x.aceita_parcial,parcial_min_kg:x.parcial_min_kg,so_100:!!x.so_100,fora_da_previsao:!!x.fora_da_previsao,dias_semana:x.dias_semana||[],obs:x.obs||''}}
+   for(const x of L.cli){const n=String(x.nome).trim();if(!n)continue;out.clientes[n]={carga_min_kg:x.carga_min_kg,carga_fatura_embalado:!!x.carga_fatura_embalado,aceita_parcial:!!x.aceita_parcial,parcial_min_kg:x.parcial_min_kg,so_100:!!x.so_100,fora_da_previsao:!!x.fora_da_previsao,dias_semana:x.dias_semana||[],obs:x.obs||''}}
    for(const x of L.gru){const n=String(x.nome).trim();if(n)out.grupos[n]=String(x.membros||'').split(',').map(s=>s.trim()).filter(Boolean)}
    return out;
   }
@@ -41,8 +41,8 @@
    +'<h3>DECISÕES POR PEDIDO</h3><p>DEPENDE DE OUTRO PEDIDO = fatura junto com os pedidos informados. Decisão manual vence as regras de cliente.</p>'
    +table(['Pedido','Decisão','Faturar junto com','Observação','Desde',''],L.ped.map((x,i)=>[inp('pedido',x.pedido,'size="7"'),'<select data-f="decisao">'+opts(x.decisao)+'</select>',inp('depende',Array.isArray(x.depende)?x.depende.join(', '):x.depende,'size="14" placeholder="13675, 13679"'),inp('obs',x.obs,'size="40"'),esc(x.em||''),btn('del-ped',i,'Remover')]))
    +'<div class="cv-tools">'+btn('add-ped',0,'+ PEDIDO')+'</div>'
-   +'<h3>REGRAS POR CLIENTE</h3><p>O nome é um trecho do nome do cliente (ex.: AELSON). Carga mínima: só prevê quando o embalado do cliente soma esse peso. Aceita parcial: fatura o embalado acima do mínimo. Dias: só prevê nesses dias.</p>'
-   +table(['Cliente','Carga mín. kg','Aceita parcial','Mín. parcial kg','Só 100%','Fora da previsão','Dias de faturamento','Observação',''],L.cli.map((x,i)=>[inp('nome',x.nome,'size="14"'),inp('carga_min_kg',x.carga_min_kg,'size="7"'),chk('aceita_parcial',x.aceita_parcial),inp('parcial_min_kg',x.parcial_min_kg,'size="7"'),chk('so_100',x.so_100),chk('fora_da_previsao',x.fora_da_previsao),DIAS.map((d,j)=>'<label style="display:inline">'+chk('dia'+j,(x.dias_semana||[]).includes(j))+d+'</label>').join(' '),inp('obs',x.obs,'size="24"'),btn('del-cli',i,'Remover')]))
+   +'<h3>REGRAS POR CLIENTE</h3><p>O nome é um trecho do nome do cliente (ex.: AELSON). Carga mínima: só prevê quando o embalado do cliente soma esse peso. Marcando "fatura todo o embalado", passou da carga vai todo o embalado em estoque do cliente para o faturamento do dia, mesmo com pedido incompleto. Aceita parcial: fatura o embalado acima do mínimo. Dias: só prevê nesses dias.</p>'
+   +table(['Cliente','Carga mín. kg','Carga fatura todo o embalado','Aceita parcial','Mín. parcial kg','Só 100%','Fora da previsão','Dias de faturamento','Observação',''],L.cli.map((x,i)=>[inp('nome',x.nome,'size="14"'),inp('carga_min_kg',x.carga_min_kg,'size="7"'),chk('carga_fatura_embalado',x.carga_fatura_embalado),chk('aceita_parcial',x.aceita_parcial),inp('parcial_min_kg',x.parcial_min_kg,'size="7"'),chk('so_100',x.so_100),chk('fora_da_previsao',x.fora_da_previsao),DIAS.map((d,j)=>'<label style="display:inline">'+chk('dia'+j,(x.dias_semana||[]).includes(j))+d+'</label>').join(' '),inp('obs',x.obs,'size="24"'),btn('del-cli',i,'Remover')]))
    +'<div class="cv-tools">'+btn('add-cli',0,'+ CLIENTE')+'</div>'
    +'<h3>GRUPOS DE CLIENTES (FATURAM JUNTOS)</h3>'
    +table(['Grupo','Clientes do grupo (separados por vírgula)',''],L.gru.map((x,i)=>[inp('nome',x.nome,'size="16"'),inp('membros',x.membros,'size="60"'),btn('del-gru',i,'Remover')]))
