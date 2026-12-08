@@ -131,7 +131,7 @@
    const s=d._cloud_status;append('<h2>PENDÊNCIAS DE ATUALIZAÇÃO</h2><p class="cv-note">Horário da publicação não significa nova coleta. Consulte abaixo os horários das fontes.</p>'+table(['Fonte','Posição'],[['Carteira / Acesys',esc(d.resumo?.[0]?.carteira_em)],['Aureon',esc(d.resumo?.[0]?.aureon_em)],['Conciliação',esc(d.resumo?.[0]?.atualizado_em)],['Programação',esc(d.programacao_origem?.gerado_em)],['Coleta automática',esc(s?.automacao?.etapa||'Sem nova coleta confirmada nesta publicação')],['Pendências de importação',esc(s?String(s.conflicts):'Conferir na Central PCP local')]]));
   }else if(key==='regras'){
    if(!owner){append('<h2>REGRAS E DECISÕES</h2><p>Disponível somente ao acesso pessoal de Edvaldo.</p>');return;}
-   window.regrasView.render(host,{esc,num,table});
+   window.regrasView.render(host,{esc,num,table,data:d});
   }else if(key==='fechamento'){
    append('<h2>FECHAMENTO NO ACESYS</h2><p class="cv-note">Autorize cada item com SIM e salve. Salvar não executa. A execução exige confirmação de senha e usa somente as autorizações válidas desta base. Itens já enviados ou com base alterada ficam bloqueados.</p>');
    if(!owner){append('<p>Controle disponível somente ao acesso pessoal de Edvaldo.</p>');return;}
