@@ -42,28 +42,44 @@
   for(const x of next.massa){if(x.bloco==='RESULTADO'&&x.rotulo.startsWith('Mapeado'))x.kg=physical;if(x.bloco==='RESULTADO'&&x.rotulo.startsWith('Diferen')){x.kg=summary.diferenca_massa;x.detalhe='Após ajustes manuais da análise';}}
   next._cloud_status={...next._cloud_status,diferenca_kg:summary.diferenca_massa,conciliacao:Math.abs(summary.diferenca_massa)<.001?'SEM DIFERENÇA':'DIVERGENCIA EM APURACAO'};
  }
+ /* Aplica UMA alteração do Editar painel sobre a lista de quadros (sem recalcular totais). Mesmas regras de sempre:
+    editar = nova quantidade total da linha; mover = conserva o total físico e junta no mesmo cliente do destino (nunca duplica);
+    excluir = tira o saldo da linha só desta etapa. Devolve o texto do histórico. */
+ function applyQuadro(quadros,op){
+  const origin=quadros.find(x=>x.quadro===op.origem&&x.cliente===op.cliente);
+  if(!origin||!stages.some(x=>x[0]===op.origem))throw Error('Linha não encontrada na etapa selecionada: '+op.cliente+' · '+op.origem+'.');
+  if(op.action==='editar_quantidade'){
+   if(op.kg===null||op.kg===undefined||String(op.kg).trim()==='')throw Error('Informe a nova quantidade.');
+   const kg=Number(op.kg),before=Number(origin.kg);
+   if(!Number.isFinite(kg)||kg<0)throw Error('A nova quantidade deve ser zero ou maior.');
+   origin.kg=Math.round(kg*1000)/1000;
+   return {quadros:quadros.filter(x=>x!==origin||origin.kg>0),texto:op.cliente+' · '+op.origem+' · quantidade: '+before+' → '+origin.kg+' kg'};
+  }
+  if(!['mover_material','excluir_analise'].includes(op.action))throw Error('Ação inválida.');
+  const kg=op.action==='excluir_analise'?Number(origin.kg):Number(op.kg);
+  if(!Number.isFinite(kg)||kg<=0||kg>Number(origin.kg)+.00001)throw Error('Quantidade deve ser positiva e não superar o saldo da origem ('+op.cliente+').');
+  if(op.action==='mover_material'){
+   if(op.destino===op.origem||!stages.some(x=>x[0]===op.destino))throw Error('Escolha outra etapa de destino.');
+   let target=quadros.find(x=>x.quadro===op.destino&&x.cliente===op.cliente);if(!target){target={quadro:op.destino,cliente:op.cliente,kg:0};quadros.push(target)}
+   target.kg=Math.round((Number(target.kg)+kg)*1000)/1000;
+  }
+  origin.kg=Math.round((Number(origin.kg)-kg)*1000)/1000;
+  return {quadros:quadros.filter(x=>x!==origin||origin.kg>0),texto:op.cliente+' · '+kg+' kg · '+op.origem+(op.action==='mover_material'?' → '+op.destino:' · excluído desta etapa')};
+ }
  function action(data,body){
   const next=structuredClone(data);next._gestao??={};next._gestao.faturamento??={};next._gestao.programacao??={};
   if(!String(body.obs||'').trim())throw Error('Informe o motivo.');
-  if(body.action==='editar_quantidade'){
-   const origin=next.quadros.find(x=>x.quadro===body.origem&&x.cliente===body.cliente);
-   if(!origin||!stages.some(x=>x[0]===body.origem))throw Error('Linha não encontrada na etapa selecionada.');
-   if(body.kg===null||String(body.kg).trim()==='')throw Error('Informe a nova quantidade.');
-   const kg=Number(body.kg),before=Number(origin.kg);
-   if(!Number.isFinite(kg)||kg<0)throw Error('A nova quantidade deve ser zero ou maior.');
-   origin.kg=Math.round(kg*1000)/1000;
-   next.quadros=next.quadros.filter(x=>x!==origin||origin.kg>0);
+  let extra=null;
+  if(['editar_quantidade','mover_material','excluir_analise'].includes(body.action)){
+   const r=applyQuadro(next.quadros,body);next.quadros=r.quadros;recalcStages(next);
+   body={...body,obs:r.texto+' · '+body.obs};
+  }else if(body.action==='ajustes_lote'){
+   /* Várias alterações do quadro (arrastar e soltar) salvas de uma vez: aplicadas em ordem, cada uma com a mesma validação;
+      se uma falhar, nada é salvo. Cada uma vira uma linha própria no histórico, com a ação de sempre. */
+   const ops=Array.isArray(body.ops)?body.ops:[];if(!ops.length)throw Error('Nenhuma alteração para salvar.');if(ops.length>100)throw Error('Muitas alterações de uma vez (máximo 100).');
+   const at=new Date().toISOString();extra=[];
+   ops.forEach((op,i)=>{if(!['editar_quantidade','mover_material','excluir_analise'].includes(op?.action))throw Error('Alteração '+(i+1)+' inválida.');const r=applyQuadro(next.quadros,op);next.quadros=r.quadros;extra.push({at,action:op.action,reason:r.texto+' · '+body.obs})});
    recalcStages(next);
-   body={...body,obs:body.cliente+' · '+body.origem+' · quantidade: '+before+' → '+origin.kg+' kg · '+body.obs};
-  }else if(['mover_material','excluir_analise'].includes(body.action)){
-   const origin=next.quadros.find(x=>x.quadro===body.origem&&x.cliente===body.cliente);if(!origin||!stages.some(x=>x[0]===body.origem))throw Error('Linha não encontrada na etapa selecionada.');
-   const kg=body.action==='excluir_analise'?Number(origin.kg):Number(body.kg);if(!Number.isFinite(kg)||kg<=0||kg>Number(origin.kg)+.00001)throw Error('Quantidade deve ser positiva e não superar o saldo da origem.');
-   if(body.action==='mover_material'){
-    if(body.destino===body.origem||!stages.some(x=>x[0]===body.destino))throw Error('Escolha outra etapa de destino.');
-    let target=next.quadros.find(x=>x.quadro===body.destino&&x.cliente===body.cliente);if(!target){target={quadro:body.destino,cliente:body.cliente,kg:0};next.quadros.push(target)}target.kg=Math.round((Number(target.kg)+kg)*1000)/1000;
-   }
-   origin.kg=Math.round((Number(origin.kg)-kg)*1000)/1000;next.quadros=next.quadros.filter(x=>x!==origin||origin.kg>0);recalcStages(next);
-   body={...body,obs:body.cliente+' · '+kg+' kg · '+body.origem+(body.destino?' → '+body.destino:' · excluído desta etapa')+' · '+body.obs};
   }else if(body.action==='faturamento'){
 
    if(!/^\d+$/.test(body.pedido)||!String(body.cliente||'').trim()||!/^\d{4}-\d{2}-\d{2}$/.test(body.dia)||!Number.isFinite(Number(body.kg))||Number(body.kg)<0)throw Error('Confira pedido, cliente, data e quantidade.');
@@ -86,7 +102,7 @@
   }else if(body.action==='prensa_ferramenta'){
     if(!window.prensaTroca)throw Error('Troca de prensa não carregou.');body={...body,obs:window.prensaTroca.aplicar(next,body)+' · '+body.obs};
    }else if(body.action!=='confirmar_publicacao')throw Error('Ação inválida.');
-  next._cloud_history=[{at:new Date().toISOString(),action:body.action,reason:body.obs},...(next._cloud_history||[])].slice(0,200);return next;
+  next._cloud_history=[...(extra?extra.reverse():[{at:new Date().toISOString(),action:body.action,reason:body.obs}]),...(next._cloud_history||[])].slice(0,200);return next;
  }
  let active='',host=null,context=null,filter='',press='',day=dayNow();
  function show(text,ok=false){const e=host.querySelector('#cv-status');if(e){e.textContent=text;e.className=ok?'cv-ok':'cv-error'}}
@@ -95,15 +111,8 @@
   const owner=ctx.owner;host.innerHTML='<p id="cv-status" role="status"></p>';
   const append=s=>host.insertAdjacentHTML('beforeend',s);
   if(key==='ajustes'){
-   append('<h2>EDITAR PAINEL</h2><p class="cv-note">Editar quantidade altera o saldo da linha escolhida e recalcula os totais e a diferença. Mover material conserva o total físico. Excluir da análise retira o saldo da linha. Estas ações não alteram SAP, Acesys, notas fiscais nem a carteira por pedido. O histórico permite restaurar uma publicação anterior.</p>');
-   if(!owner){append('<p>Somente o acesso pessoal de Edvaldo pode editar.</p>');return;}
-   const rows=(d.quadros||[]).filter(x=>Number(x.kg)>0&&stages.some(s=>s[0]===x.quadro));
-   append('<form class="cv-form" id="cv-metal"><div class="cv-tools"><label>Pesquisar cliente<input id="cv-metal-search" placeholder="Nome do cliente"></label><label>Cliente e etapa de origem<select name="origem"></select></label><label>Ação<select name="operacao"><option value="editar_quantidade">Editar quantidade</option><option value="mover_material">Mover material</option><option value="excluir_analise">Excluir linha da análise</option></select></label><label data-move>Destino<select name="destino">'+stages.map(x=>'<option>'+esc(x[0])+'</option>').join('')+'</select></label><label data-quantity>Quantidade kg<input name="kg" type="number" step=".001" min="0" required></label><label>Motivo<input name="obs" required></label><button>SALVAR E PUBLICAR</button></div><p id="cv-metal-balance"></p></form>');
-   const form=host.querySelector('#cv-metal'),origin=form.elements.origem;
-   function picked(){const row=rows[Number(origin.value)];if(!row)return;const action=form.elements.operacao.value,move=action==='mover_material',editing=action==='editar_quantidade';form.elements.kg.value=row.kg;form.elements.kg.min=move?'.001':'0';if(move)form.elements.kg.max=row.kg;else form.elements.kg.removeAttribute('max');form.querySelectorAll('[data-move]').forEach(x=>x.hidden=!move);form.querySelector('[data-quantity]').hidden=!(move||editing);form.elements.kg.required=move||editing;host.querySelector('#cv-metal-balance').textContent='Quantidade atual: '+num(row.kg)+' kg. '+(editing?'Informe a nova quantidade total desta linha. Pode aumentar, reduzir ou zerar.':action==='excluir_analise'?'A exclusão afeta somente esta etapa.':'Escolha a quantidade que vai mudar de etapa.');}
-   function options(){const q=host.querySelector('#cv-metal-search').value.toLocaleUpperCase('pt-BR');origin.innerHTML=rows.map((x,i)=>({x,i})).filter(({x})=>x.cliente.toLocaleUpperCase('pt-BR').includes(q)).map(({x,i})=>'<option value="'+i+'">'+esc(x.cliente+' · '+x.quadro+' · '+num(x.kg)+' kg')+'</option>').join('');picked();}
-   host.querySelector('#cv-metal-search').oninput=options;origin.onchange=picked;form.elements.operacao.onchange=picked;options();
-   form.onsubmit=e=>{e.preventDefault();const row=rows[Number(origin.value)];if(!row)return show('Selecione uma linha.');const action=form.elements.operacao.value;if(action==='excluir_analise'&&!confirm('Excluir '+row.cliente+' da etapa '+row.quadro+' ('+num(row.kg)+' kg)? O total físico da análise será reduzido.'))return;save({action,origem:row.quadro,cliente:row.cliente,kg:Number(form.elements.kg.value),...(action==='mover_material'?{destino:form.elements.destino.value}:{}),obs:form.elements.obs.value});};
+   if(!window.editarPainel)throw Error('Tela Editar painel não carregou.');
+   window.editarPainel.render(host,ctx,{esc,num,save,show,stages,applyQuadro,owner});
   }else if(['dia','previsao'].includes(key)){
 
    const b=billing(d,day),sum=f=>b.pedidos.reduce((s,x)=>s+Number(x[f]||0),0);
@@ -158,5 +167,5 @@
 
   }
  }
- window.centralViews={render,billing,slots,action};
+ window.centralViews={render,billing,slots,action,applyQuadro,stages};
 })();
