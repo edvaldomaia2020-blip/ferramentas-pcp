@@ -18,9 +18,28 @@
  ];
  const regrasRobo=(esc,table)=>'<h3>REGRAS AUTOMÁTICAS DO ROBÔ</h3><p class="cv-note">Valem para todos os clientes, em toda rodada. Para mudar, peça ao Claude no chat.</p>'
   +table(['Desde','Regra','Como funciona','Origem'],REGRAS_ROBO.map(r=>[esc(r[0]),'<b>'+esc(r[1])+'</b>',esc(r[2]),esc(r[3])]));
+ /* 08/12/2026 (Edvaldo: "minimizar a quase 0 os erros, sem eu precisar interferir"): lista única de regras do robô
+    (pcp_protegido\regras_robo.json) conferida em toda rodada. A publicação traz o resultado em _cloud_provas. */
+ const COR={'OK':'#15803d','CORRIGIDA AUTOMATICAMENTE':'#15803d','VIOLADA':'#b91c1c','SEM CONFERÊNCIA':'#a16207','PROVA NÃO EXECUTADA':'#a16207','NÃO EXECUTADA':'#a16207'};
+ const selo=(esc,s)=>'<b style="color:'+(COR[s]||'#334155')+'">'+esc(s)+'</b>';
+ const caso=(esc,num,v)=>esc([v.cliente,v.pedido,v.perfil,v.quadro,v.teste,(v.pedidos||[]).slice(0,3).join(', ')].filter(Boolean).join(' · '))+(v.kg||v.corrigido?' — '+num(v.corrigido??v.kg)+' kg':'');
+ function conferencia(P,esc,num,table){
+  if(!P)return '<h3>CONFERÊNCIA AUTOMÁTICA DA ÚLTIMA RODADA</h3><p class="cv-note">Esta publicação ainda não trouxe a conferência automática. Ela aparece aqui depois da próxima rodada do robô.</p>'+regrasRobo(esc,table);
+  const R=P.resumo_regras||{},quando=P.em?new Date(P.em).toLocaleString('pt-BR'):'';
+  let h='<h3>CONFERÊNCIA AUTOMÁTICA DA ÚLTIMA RODADA</h3><p class="cv-note">Em toda rodada, antes de publicar, o robô confere cada regra abaixo pela prova ligada a ela. '
+   +(P.modo==='corrigir'?'Quando a causa é conhecida ele corrige sozinho (publica o valor que dá para provar) e manda a origem para as pendências do Acesys.':'Modo observar: só avisa, nenhum número muda.')
+   +' Regra sem prova aparece como SEM CONFERÊNCIA. Rodada de '+esc(quando)+'.</p>'
+   +'<p><b>'+(R['OK']||0)+'</b> ok · <b>'+(R['CORRIGIDA AUTOMATICAMENTE']||0)+'</b> corrigida(s) · '+'<b style="color:'+((R['VIOLADA']||0)?'#b91c1c':'#15803d')+'">'+(R['VIOLADA']||0)+' violada(s)</b>'+' · <b>'+(R['SEM CONFERÊNCIA']||0)+'</b> sem conferência'+((R['PROVA NÃO EXECUTADA']||0)?' · '+(R['PROVA NÃO EXECUTADA'])+' prova não executada':'')+'</p>';
+  if(P.erro_lista)h+='<p class="cv-error">'+esc(P.erro_lista)+'</p>';
+  h+=table(['Regra','Desde','Situação hoje','Como funciona','Origem'],(P.regras||[]).map(r=>['<b>'+esc(r.id+' '+r.nome)+'</b>',esc(r.desde),selo(esc,r.status)+(r.detalhe?'<br><small>'+esc(r.detalhe)+'</small>':''),esc(r.como),esc(r.origem)]));
+  const det=(P.provas||[]).filter(p=>(p.violacoes||[]).length||(p.corrigidas||[]).length);
+  if(det.length)h+='<h3>O QUE A CONFERÊNCIA ENCONTROU</h3>'+table(['Prova','Situação','Casos'],det.map(p=>['<b>'+esc(p.id+' '+p.nome)+'</b>',selo(esc,(p.corrigidas||[]).length&&!(p.violacoes||[]).length?'CORRIGIDA AUTOMATICAMENTE':p.status),
+   [...(p.corrigidas||[]).map(v=>'corrigido: '+caso(esc,num,v)),...(p.violacoes||[]).map(v=>caso(esc,num,v))].slice(0,12).join('<br>')]));
+  return h;
+ }
  function render(host,ctx){
   const {esc,num,table}=ctx;let st=null,R=null;
-  host.innerHTML='<h2>REGRAS E DECISÕES DO PCP</h2><p class="cv-note">Somente você vê esta aba. Aqui ficam as decisões por pedido, as regras por cliente, os grupos que faturam juntos, as notas canceladas e os parâmetros do robô. A planilha (aba LANCAR) não conta mais. Salvar grava no computador PCP; o robô usa na próxima rodada (02 / PUBLICAR). Cada gravação guarda a versão anterior.</p><p id="rg-status" role="status"></p><div class="cv-tools"><button id="rg-load">CONECTAR / RECARREGAR</button></div><div id="rg-area"></div>'+regrasRobo(esc,table);
+  host.innerHTML='<h2>REGRAS E DECISÕES DO PCP</h2><p class="cv-note">Somente você vê esta aba. Aqui ficam as decisões por pedido, as regras por cliente, os grupos que faturam juntos, as notas canceladas e os parâmetros do robô. A planilha (aba LANCAR) não conta mais. Salvar grava no computador PCP; o robô usa na próxima rodada (02 / PUBLICAR). Cada gravação guarda a versão anterior.</p><p id="rg-status" role="status"></p><div class="cv-tools"><button id="rg-load">CONECTAR / RECARREGAR</button></div><div id="rg-area"></div>'+conferencia(ctx.data&&ctx.data._cloud_provas,esc,num,table);
   const area=host.querySelector('#rg-area'),msg=(t,ok)=>{const e=host.querySelector('#rg-status');e.textContent=t;e.className=ok?'cv-ok':'cv-error'};
   const inp=(name,val,attrs='')=>'<input data-f="'+name+'" value="'+esc(val??'')+'" '+attrs+'>';
   const chk=(name,on)=>'<input type="checkbox" data-f="'+name+'"'+(on?' checked':'')+'>';
