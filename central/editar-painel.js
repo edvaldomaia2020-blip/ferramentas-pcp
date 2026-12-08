@@ -25,7 +25,7 @@
  .ep-col .ep-sum{padding:6px 12px 8px;border-bottom:1px solid #cfd7df;font-size:13px;color:#33475b;display:flex;justify-content:space-between;gap:6px}
  .ep-col .ep-sum b{font-size:16px;color:#1b2430}
  .ep-delta{font-size:12px;font-weight:700}.ep-delta.mais{color:#12634b}.ep-delta.menos{color:#9b211c}
- .ep-list{padding:8px;display:flex;flex-direction:column;gap:6px;max-height:62vh;overflow:auto}
+ .ep-list{padding:8px;display:flex;flex-direction:column;gap:6px}
  .ep-empty{font-size:12px;color:#7a8794;text-align:center;padding:14px 4px;border:1px dashed #b9c4cf;border-radius:6px}
  .ep-card{background:#fff;border:1px solid #cfd7df;border-left:4px solid #6b7a89;border-radius:6px;padding:8px 9px;cursor:grab;user-select:none;touch-action:manipulation}
  .ep-card:hover{border-color:#0F766E;border-left-color:#0F766E}
