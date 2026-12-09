@@ -211,7 +211,7 @@
 .pvx .split .lanc button{font-size:12px;padding:6px 10px}
 .pvx .split .lanc div#pv-hint.hint{font-size:10px;line-height:1.3;margin-top:6px;padding:4px 6px}
 .pvx .split .clih{font-size:10px}.pvx .split .clit table{font-size:10.5px}.pvx .split .clit th,.pvx .split .clit td{padding:2px 4px}
-.pvx .split .clit th:nth-child(4),.pvx .split .clit td:nth-child(4){display:none}
+/* 09/12/2026 (Edvaldo, AÇO FORTE): a coluna 4 é A PROG. P7 e não pode sumir da lista do cliente */
 @media(max-width:1250px){.pvx .split{grid-template-columns:1fr}}`;
  document.head.append(css);
  const anoOk=v=>/^20[2-9]\d-\d{2}-\d{2}$/.test(String(v||''));
@@ -573,15 +573,21 @@
     f.p7.placeholder='';f.p4.placeholder='';o7.textContent=fmt(x.faltaP7);o4.textContent=fmt(x.faltaP4);o7.className='sal s7 p7'+(x.faltaP7<1?' zero':'');o4.className='sal s4 p4'+(x.faltaP4<1?' zero':'');
     hint.innerHTML='<b>'+esc(x.pedido)+'</b> · '+esc(curto(x.cliente))+' · entrega '+esc(x.entrega?br(x.entrega):'—')+' — a programar: <b>total '+fmt(x.falta)+' kg</b>'+(x.progP7+x.progP4>0?' <span class="hs">(carteira P7 '+fmt(x.carteiraP7)+' · P4 '+fmt(x.carteiraP4)+'; já lançado P7 '+fmt(x.progP7)+' · P4 '+fmt(x.progP4)+')</span>':'')};
    const optPed=l=>l.map(x=>'<option value="'+esc(x.pedido)+'" label="'+esc(curto(x.cliente)+' · P7 '+fmt(x.faltaP7)+' · P4 '+fmt(x.faltaP4)+' · total '+fmt(x.falta))+'">').join('');
-   const painel=host.querySelector('#pv-clipanel'),dl=host.querySelector('#pv-ped'),norm=v=>String(v||'').toLocaleUpperCase('pt-BR').trim();
+   const painel=host.querySelector('#pv-clipanel'),dl=host.querySelector('#pv-ped'),norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleUpperCase('pt-BR').replace(/[^A-Z0-9]+/g,' ').trim();
+   // 09/12/2026: sem acento e palavra a palavra: cada palavra digitada precisa bater com o começo de uma palavra do cliente (ou o contrário: FORTE × FORT); texto contido no nome também vale
+   const casa=(cli,v)=>{const c=norm(cli);if(c.includes(v))return true;const pc=c.split(' ');return v.split(' ').every(w=>pc.some(p=>p.startsWith(w)||(p.length>=3&&w.startsWith(p))))};
    const porCli=()=>{const v=norm(f.cliente.value);
     if(!v){dl.innerHTML=optPed(r.saldos);painel.innerHTML='';return}
-    const lista=r.saldos.filter(x=>norm(x.cliente).includes(v));dl.innerHTML=optPed(lista);
+    const lista=r.saldos.filter(x=>casa(x.cliente,v));dl.innerHTML=optPed(lista);
+    // trocou de cliente: o pedido de outro cliente sai do campo
+    if(f.pedido.value.trim()&&!lista.some(x=>String(x.pedido)===f.pedido.value.trim())){f.pedido.value='';mostrar()}
     if(!lista.length){painel.innerHTML='<div class="hint">Nenhum pedido com saldo a programar para este cliente (carteira a produzir de hoje).</div>';return}
     const tot=lista.reduce((o,x)=>({p7:o.p7+x.faltaP7,p4:o.p4+x.faltaP4,t:o.t+x.falta}),{p7:0,p4:0,t:0});
-    const filasCli=r.filas.filter(x=>norm(x.cliente).includes(v)).reduce((m,x)=>m.set(x.fila,(m.get(x.fila)||0)+x.kg),new Map());
+    const filasCli=r.filas.filter(x=>casa(x.cliente,v)).reduce((m,x)=>m.set(x.fila,(m.get(x.fila)||0)+x.kg),new Map());
     painel.innerHTML='<div class="clip"><div class="clih"><b>'+lista.length+' pedido(s) com saldo · A programar P7 '+fmt(tot.p7)+' · P4 '+fmt(tot.p4)+' · total '+fmt(tot.t)+' kg</b>'+(filasCli.size?'<span>já produzido: '+[...filasCli].map(([k,q])=>esc(k)+' '+fmt(q)).join(' · ')+'</span>':'')+'</div><div class="wrap clit"><table><thead><tr><th>Pedido</th><th>Cliente</th><th>Entrega</th><th class="n">A prog. P7</th><th class="n">A prog. P4</th><th class="n">Total</th><th>Já lançado</th></tr></thead><tbody>'+lista.map(x=>'<tr data-pv-pick="'+esc(x.pedido)+'"><td><b>'+esc(x.pedido)+'</b></td><td>'+esc(curto(x.cliente))+'</td><td>'+esc(br(x.entrega))+(x.entrega&&x.entrega<hoje?' <span class="al">atras.</span>':'')+'</td><td class="n">'+fmt(x.faltaP7)+'</td><td class="n">'+fmt(x.faltaP4)+'</td><td class="n">'+fmt(x.falta)+'</td><td>'+(x.progP7+x.progP4>0?'P7 '+fmt(x.progP7)+' · P4 '+fmt(x.progP4):'—')+'</td></tr>').join('')+'</tbody></table></div><div class="cv-note">Clique em um pedido para preencher o lançamento.</div></div>';
-    painel.querySelectorAll('[data-pv-pick]').forEach(tr=>tr.onclick=()=>{f.pedido.value=tr.dataset.pvPick;mostrar();f.p7.focus()})};
+    painel.querySelectorAll('[data-pv-pick]').forEach(tr=>tr.onclick=()=>{f.pedido.value=tr.dataset.pvPick;mostrar();f.p7.focus()});
+    // cliente com um pedido só: já preenche o pedido e mostra A PROG. P7/P4
+    if(lista.length===1&&!f.pedido.value.trim()){f.pedido.value=lista[0].pedido;mostrar()}};
    let ultCli=null;f.cliente.addEventListener('input',()=>{if(f.cliente.value===ultCli)return;ultCli=f.cliente.value;porCli()});
    f.pedido.addEventListener('input',mostrar);f.pedido.addEventListener('change',mostrar)}
   if(host.querySelector('#pv-add'))host.querySelector('#pv-add').onsubmit=e=>{e.preventDefault();const f=e.target.elements,p7=Number(f.p7.value||0),p4=Number(f.p4.value||0);
