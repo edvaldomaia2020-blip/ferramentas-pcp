@@ -1,13 +1,13 @@
 <!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EXTRUTECH — CENTRAL PCP</title>
 <style>*{box-sizing:border-box}body{margin:0;background:#edf2f7;color:#19344f;font:15px 'Segoe UI',Arial}header{display:flex;gap:16px;align-items:center;background:#132f4e;color:white;padding:14px 20px;flex-wrap:wrap}h1{font-size:20px;margin:0}a{color:inherit}button{padding:10px;border:0;border-radius:5px;background:#246b78;color:white;cursor:pointer}#login{max-width:420px;background:white;border-radius:10px;margin:50px auto;padding:25px}label{display:block;margin:15px 0}input{display:block;width:100%;padding:12px;margin-top:6px}#message{padding:14px;margin:0;background:#dcebe9}iframe{display:block;width:100%;height:calc(100vh - 110px);border:0;background:white}[hidden]{display:none!important}</style>
-<header><h1>EXTRUTECH — CENTRAL PCP</h1><a href="../">PCP CORREÇÃO</a><button id="tools-toggle" type="button" aria-expanded="false" aria-controls="header-tools" hidden>FERRAMENTAS ▾</button><div id="header-tools" hidden><button id="connect-robots" hidden>01 — CONECTAR ROBÔS</button><button id="share" hidden>LINK PARA DIRETORIA</button><button id="run-robots" hidden>02 — ATUALIZAR TUDO</button><button id="run-billing" hidden title="Coleta só o faturamento do Aureon, recalcula e publica (cerca de 5 min)">02B — ATUALIZAR FATURAMENTO (AUREON)</button><button id="run-acesys-db" hidden title="Lê o Acesys direto do banco (só leitura), recalcula e publica. Aureon e SAP ficam com a última coleta (cerca de 1 min)">02C — ATUALIZAR LEITURA ACESYS</button><button id="run-sap-aureon" hidden title="Coleta MB51 do SAP e faturamento do Aureon, lê o Acesys pelo banco, recalcula e publica. Deixe SAP e Aureon logados (cerca de 6 min)">02D — COLETAR SAP E AUREON</button><button id="edit-panel" hidden>EDITAR PAINEL</button><button id="robot-progress" hidden>03 — ANDAMENTO DOS ROBÔS</button><button id="verify-position" hidden>CONFIRMAR POSIÇÃO</button><button id="backup" hidden>BAIXAR POSIÇÃO ONLINE</button><button id="reload" hidden>ATUALIZAR CONSULTA</button><button id="publish" hidden>PUBLICAR POSIÇÃO SALVA</button><input id="publication-file" type="file" accept="application/json,.json" hidden><button id="logout" hidden>SAIR</button><button id="robot-notices" hidden>AVISOS DOS ROBÔS</button><button id="tools-close" type="button">RECOLHER FERRAMENTAS ▴</button></div></header>
+<header><h1>EXTRUTECH — CENTRAL PCP</h1><a href="../">PCP CORREÇÃO</a><button id="tools-toggle" type="button" aria-expanded="false" aria-controls="header-tools" hidden>FERRAMENTAS ▾</button><div id="header-tools" hidden><button id="connect-robots" hidden title="Liga a ponte dos robôs no computador PCP quando ela não está rodando. Não inicia coleta.">1 · LIGAR ROBÔS</button><button id="run-acesys-db" hidden title="Lê o Acesys direto do banco (só leitura), recalcula e publica. Aureon e SAP ficam com a última coleta (cerca de 1 min)">2 · ATUALIZAR ACESYS (1 MIN)</button><button id="run-sap-aureon" hidden title="Coleta MB51 do SAP e faturamento do Aureon, lê o Acesys pelo banco, recalcula e publica. Deixe SAP e Aureon logados (cerca de 6 min)">3 · ATUALIZAR TUDO (6 MIN)</button><button id="robot-progress" hidden title="Mostra a rodada em andamento e os avisos de término dos robôs">ANDAMENTO E AVISOS</button><button id="edit-panel" hidden>EDITAR PAINEL</button><button id="reload" hidden title="Busca de novo os números publicados">RECARREGAR TELA</button><button id="share" hidden>COPIAR LINK DA DIRETORIA</button><button id="logout" hidden>SAIR</button><details id="tools-reserve" hidden><summary>RESERVA</summary><button id="run-robots" title="Coleta antiga pela tela do AceManager. Use só se a leitura pelo banco falhar.">COLETA ANTIGA PELA TELA (ACEMANAGER)</button><button id="backup" title="Baixa uma cópia da posição online (arquivo .json)">BAIXAR CÓPIA DA POSIÇÃO ONLINE</button><button id="publish" title="Publica manualmente um arquivo de publicação gerado no PC">PUBLICAR ARQUIVO SALVO</button><input id="publication-file" type="file" accept="application/json,.json" hidden></details><button id="tools-close" type="button">RECOLHER FERRAMENTAS ▴</button></div></header>
 <p id="message" role="status">Entre com seu usuário do app. Consulta e gestão online; acesso conforme seu perfil.</p>
 <p id="robot-status" role="status" hidden style="padding:14px;margin:0;background:#fff3d5;white-space:pre-wrap"></p>
 <dialog id="robot-progress-dialog" aria-labelledby="robot-progress-title" style="width:min(820px,94vw);max-height:85vh;border:0;border-radius:10px;padding:24px;color:#19344f"><h2 id="robot-progress-title">ANDAMENTO DOS ROBÔS</h2><p id="robot-progress-detail" role="status" aria-live="polite" style="white-space:pre-wrap;line-height:1.5">Consultando atualizador…</p><p id="robot-progress-summary" role="status"></p><div id="robot-progress-steps" style="display:grid;gap:6px;margin:16px 0"></div><details><summary>Últimos registros da rodada</summary><pre id="robot-progress-log" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px"></pre></details>
 <div style="display:flex;gap:10px;justify-content:flex-end"><button id="robot-progress-refresh" type="button">ATUALIZAR ANDAMENTO</button><button id="robot-progress-close" type="button">FECHAR</button></div></dialog>
 <form id="login"><h2>ENTRAR</h2><label>USUÁRIO OU E-MAIL<input id="email" autocomplete="username" required></label><label>SENHA<input id="password" type="password" autocomplete="current-password" required></label><button>ACESSAR PAINEL</button></form>
 <iframe id="panel" title="CONCILIAÇÃO DO METAL — CONSULTA" sandbox="allow-scripts allow-downloads" hidden></iframe>
-<style id="header-tools-style">header{gap:12px;padding:12px 18px}header h1{margin-right:auto}#header-tools{display:flex;flex-basis:100%;flex-wrap:wrap;align-items:center;gap:8px;padding-top:12px;border-top:1px solid #ffffff30}#tools-toggle{white-space:nowrap;background:#246b78}#tools-close{background:transparent;border:1px solid #ffffff70;margin-left:auto}#header-tools[hidden]{display:none!important}@media(max-width:650px){header h1{font-size:17px}#tools-close{margin-left:0}}</style>
+<style id="header-tools-style">header{gap:12px;padding:12px 18px}header h1{margin-right:auto}#header-tools{display:flex;flex-basis:100%;flex-wrap:wrap;align-items:center;gap:8px;padding-top:12px;border-top:1px solid #ffffff30}#tools-toggle{white-space:nowrap;background:#246b78}#tools-close{background:transparent;border:1px solid #ffffff70;margin-left:auto}#header-tools[hidden]{display:none!important}#tools-reserve{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;color:#dce7f2;font-size:12px}#tools-reserve[hidden]{display:none!important}#tools-reserve summary{cursor:pointer;padding:6px 10px;border:1px dashed #ffffff70;border-radius:5px;list-style:none}#tools-reserve[open] summary{background:#ffffff20}#tools-reserve button{background:transparent;border:1px solid #ffffff50;font-size:12px}@media(max-width:650px){header h1{font-size:17px}#tools-close{margin-left:0}}</style>
 <script src="./cloud-menu.js?v=14"></script>
 <script src="./previa-faturamento.js?v=22"></script>
 <script src="./pintura-fila.js?v=5"></script>
@@ -27,7 +27,7 @@
  const box=document.getElementById('robot-completion'),history=[];let opened=false;
  const completed=(name,outcome,message)=>{const titles={ok:'ROBÔ CONCLUÍDO',warn:'ROBÔ TERMINOU — REVISÃO NECESSÁRIA',fail:'ROBÔ PAROU COM FALHA',connection:'ACOMPANHAMENTO INTERROMPIDO'};const item={name,outcome,message,at:new Date().toLocaleTimeString('pt-BR')};history.unshift(item);history.splice(20);box.className=outcome==='ok'?'':outcome==='fail'?'fail':'warn';box.querySelector('h2').textContent=titles[outcome]||titles.warn;box.querySelector('p').textContent=name+' · '+item.at+'\n'+message;const log=document.getElementById('robot-completion-log');log.replaceChildren();for(const row of history){const p=document.createElement('p');p.textContent=row.at+' · '+row.name+' · '+row.message;log.append(p)}box.hidden=false;opened=true;};
  box.querySelector('button').onclick=()=>{box.hidden=true;opened=false};
- window.robotFeedback={completed,open(){if(history.length)box.hidden=false;else completed('Robôs','warn','Nenhum término registrado nesta sessão.')},clear(){box.hidden=true;history.length=0;document.getElementById('robot-completion-log').replaceChildren();}};
+ window.robotFeedback={completed,showIfAny(){if(history.length)box.hidden=false},open(){if(history.length)box.hidden=false;else completed('Robôs','warn','Nenhum término registrado nesta sessão.')},clear(){box.hidden=true;history.length=0;document.getElementById('robot-completion-log').replaceChildren();}};
 })();
 </script>
 <script type="module">
@@ -59,7 +59,7 @@ async function carregar(){const gen=++generation;el('message').textContent='CARR
 const TELAS_LEITURA=new Set(['inicio','painel','resumo','planejamento','materiais']);
 function podeRecarregar(){const key=location.hash.slice(1)||'inicio';return auth.currentUser?.uid!==OWNER||TELAS_LEITURA.has(key);}
 function verNovaVersao(){if(!novaVersao||saving||carregando||!auth.currentUser)return;if(cloudMeta&&novaVersao===cloudMeta.publicacao){novaVersao=null;return}
- if(podeRecarregar()){novaVersao=null;load();}else el('message').textContent='NOVA VERSÃO PUBLICADA. Ao voltar para Visão Geral, Reunião, Carga ou Materiais a consulta atualiza sozinha (ou clique ATUALIZAR CONSULTA).';}
+ if(podeRecarregar()){novaVersao=null;load();}else el('message').textContent='NOVA VERSÃO PUBLICADA. Ao voltar para Visão Geral, Reunião, Carga ou Materiais a consulta atualiza sozinha (ou clique RECARREGAR TELA).';}
 function vigiarPublicacao(){pararVigia?.();novaVersao=null;pararVigia=onSnapshot(doc(db,'central_pcp','atual'),s=>{const id=s.exists()?s.data().publicacao:null;if(!id||!cloudMeta||id===cloudMeta.publicacao)return;novaVersao=id;verNovaVersao();},e=>console.warn('vigia da publicação',e));}
 window.addEventListener('hashchange',()=>setTimeout(verNovaVersao,0));
 setInterval(verNovaVersao,30000);
@@ -121,7 +121,7 @@ el('login').onsubmit=async e=>{e.preventDefault();let name=el('email').value.tri
 function setToolsOpen(open){el('header-tools').hidden=!open;el('tools-toggle').setAttribute('aria-expanded',String(open));el('tools-toggle').textContent=open?'RECOLHER FERRAMENTAS ▴':'FERRAMENTAS ▾';}
 el('tools-toggle').onclick=()=>setToolsOpen(el('header-tools').hidden);
 el('tools-close').onclick=()=>{setToolsOpen(false);el('tools-toggle').focus()};
-onAuthStateChanged(auth,async user=>{setToolsOpen(false);el('tools-toggle').hidden=!user;generation++;cloudSnapshot=null;cloudMeta=null;cloudHtml=null;window.centralCloud.context=null;el('panel').hidden=true;el('panel').srcdoc='';el('login').hidden=!!user;el('logout').hidden=!user;el('reload').hidden=!user;el('share').hidden=!user;el('backup').hidden=user?.uid!==OWNER;el('verify-position').hidden=user?.uid!==OWNER;el('run-robots').hidden=user?.uid!==OWNER;el('run-billing').hidden=user?.uid!==OWNER;el('run-acesys-db').hidden=user?.uid!==OWNER;el('run-sap-aureon').hidden=user?.uid!==OWNER;el('connect-robots').hidden=user?.uid!==OWNER;el('edit-panel').hidden=user?.uid!==OWNER;el('robot-progress').hidden=user?.uid!==OWNER;el('robot-notices').hidden=user?.uid!==OWNER;el('robot-status').hidden=true;el('publish').hidden=user?.uid!==OWNER;window.centralMenu?.auth(user,user?.uid===OWNER);if(user){await load();vigiarPublicacao();if(user.uid===OWNER){for(const [key,w]of Object.entries(robotWatches)){try{const kind=sessionStorage.getItem('pcp-robot-pending-'+key);if(kind){w.pending=true;w.kind=kind}}catch(e){}}scheduleRobotFeedback(500);}}else{pararVigia?.();pararVigia=null;novaVersao=null;clearTimeout(feedbackTimer);window.robotFeedback.clear();}if(!user)el('message').textContent='Entre com seu usuário pessoal ou de consulta autorizado.';});
+onAuthStateChanged(auth,async user=>{setToolsOpen(false);el('tools-toggle').hidden=!user;generation++;cloudSnapshot=null;cloudMeta=null;cloudHtml=null;window.centralCloud.context=null;el('panel').hidden=true;el('panel').srcdoc='';el('login').hidden=!!user;el('logout').hidden=!user;el('reload').hidden=!user;el('share').hidden=!user;el('tools-reserve').hidden=user?.uid!==OWNER;el('tools-reserve').open=false;el('run-acesys-db').hidden=user?.uid!==OWNER;el('run-sap-aureon').hidden=user?.uid!==OWNER;el('connect-robots').hidden=user?.uid!==OWNER;el('edit-panel').hidden=user?.uid!==OWNER;el('robot-progress').hidden=user?.uid!==OWNER;el('robot-status').hidden=true;window.centralMenu?.auth(user,user?.uid===OWNER);if(user){await load();vigiarPublicacao();if(user.uid===OWNER){for(const [key,w]of Object.entries(robotWatches)){try{const kind=sessionStorage.getItem('pcp-robot-pending-'+key);if(kind){w.pending=true;w.kind=kind}}catch(e){}}scheduleRobotFeedback(500);}}else{pararVigia?.();pararVigia=null;novaVersao=null;clearTimeout(feedbackTimer);window.robotFeedback.clear();}if(!user)el('message').textContent='Entre com seu usuário pessoal ou de consulta autorizado.';});
 let robotTimer=null,feedbackTimer=null;
 const robotWatches={conciliacao:{pending:false,errors:0},fechamento:{pending:false,errors:0}};
 async function robotCall(path,method='GET'){
@@ -169,9 +169,9 @@ function renderRobotSteps(s){
 }
 async function robotProgress(){
  const box=el('robot-status');box.hidden=false;box.textContent='Consultando atualizador…';setRobotProgressDetail(box.textContent);
- try{const s=await robotCall('/status');renderRobotSteps(s);box.textContent='ROBÔS · '+s.etapa+(s.at?' · '+new Date(s.at).toLocaleString('pt-BR'):'')+(s.erro?'\n'+s.erro:'')+(s.online_revision?'\nVersão online '+s.online_revision:'');setRobotProgressDetail(box.textContent+(s.running?'\n\nEM EXECUÇÃO — aguarde a conclusão.':'\n\nSEM COLETA EM EXECUÇÃO.'));el('run-robots').disabled=s.running;el('run-billing').disabled=s.running;el('run-acesys-db').disabled=s.running;el('run-sap-aureon').disabled=s.running;
+ try{const s=await robotCall('/status');renderRobotSteps(s);box.textContent='ROBÔS · '+s.etapa+(s.at?' · '+new Date(s.at).toLocaleString('pt-BR'):'')+(s.erro?'\n'+s.erro:'')+(s.online_revision?'\nVersão online '+s.online_revision:'');setRobotProgressDetail(box.textContent+(s.running?'\n\nEM EXECUÇÃO — aguarde a conclusão.':'\n\nSEM COLETA EM EXECUÇÃO.'));ROBOT_BUTTONS.forEach(b=>el(b).disabled=s.running);
  if(s.running){clearTimeout(robotTimer);robotTimer=setTimeout(robotProgress,3000);}else{clearTimeout(robotTimer);if(s.etapa==='PUBLICADO E CONFERIDO')await load();}
- }catch(e){clearTimeout(robotTimer);el('run-robots').disabled=false;el('run-billing').disabled=false;el('run-acesys-db').disabled=false;el('run-sap-aureon').disabled=false;box.textContent='ATUALIZADOR NÃO CONECTADO. No computador PCP, abra INICIAR_ATUALIZADOR.bat na pasta atualizada. Depois clique ANDAMENTO DOS ROBÔS. Detalhe: '+e.message;setRobotProgressDetail(box.textContent);}
+ }catch(e){clearTimeout(robotTimer);ROBOT_BUTTONS.forEach(b=>el(b).disabled=false);box.textContent='ATUALIZADOR NÃO CONECTADO. No computador PCP, abra INICIAR_ATUALIZADOR.bat na pasta atualizada. Depois clique ANDAMENTO E AVISOS. Detalhe: '+e.message;setRobotProgressDetail(box.textContent);}
 }
 let startingRobots=false;
 async function confirmRobotPassword(title='Iniciar atualização',description='Confirme sua senha de entrada para iniciar os robôs. Deixe o computador livre durante a coleta.'){
@@ -197,27 +197,19 @@ async function confirmRobotPassword(title='Iniciar atualização',description='C
   dialog.showModal();
  });
 }
+// 09/12/2026 (Edvaldo): menu enxuto; coleta antiga pela tela fica em RESERVA
+const ROBOT_BUTTONS=['run-robots','run-acesys-db','run-sap-aureon'];
 el('run-robots').onclick=async()=>{
- if(startingRobots)return;startingRobots=true;el('run-robots').disabled=true;
+ if(startingRobots)return;startingRobots=true;ROBOT_BUTTONS.forEach(b=>el(b).disabled=true);
  try{
-  if(!await confirmRobotPassword())return;
-  el('robot-status').hidden=false;el('robot-status').textContent='INICIANDO VERIFICAÇÃO DOS ROBÔS…';
+  if(!await confirmRobotPassword('Coleta antiga pela tela (reserva)','Usa o AceManager pela tela, como antes da leitura pelo banco. Use só se o 2 ou o 3 falharem. Deixe o computador livre durante a coleta. Confirme sua senha.'))return;
+  el('robot-status').hidden=false;el('robot-status').textContent='INICIANDO COLETA ANTIGA PELA TELA…';
   await robotCall('/run','POST');watchStarted('conciliacao','coleta');await robotProgress();
  }catch(e){el('robot-status').hidden=false;el('robot-status').textContent='NÃO INICIADO: '+e.message;}
- finally{startingRobots=false;if(!robotTimer)el('run-robots').disabled=false;}
+ finally{startingRobots=false;if(!robotTimer)ROBOT_BUTTONS.forEach(b=>el(b).disabled=false);}
 };
-// 25/11/2026 (Edvaldo): atualização do faturamento sob demanda (substitui a coleta horária do Aureon no Agendador do Windows)
-el('run-billing').onclick=async()=>{
- if(startingRobots)return;startingRobots=true;el('run-billing').disabled=true;el('run-robots').disabled=true;
- try{
-  if(!await confirmRobotPassword('Atualizar faturamento','Coleta o faturamento do Aureon, recalcula os painéis e publica. Acesys e SAP ficam com a última coleta. Deixe o computador livre por cerca de 5 minutos. Confirme sua senha.'))return;
-  el('robot-status').hidden=false;el('robot-status').textContent='INICIANDO COLETA DO FATURAMENTO (AUREON)…';
-  await robotCall('/run-faturamento','POST');watchStarted('conciliacao','faturamento');await robotProgress();
- }catch(e){el('robot-status').hidden=false;el('robot-status').textContent='NÃO INICIADO: '+(/404|Not Found/i.test(e.message)?'o atualizador deste computador ainda não tem o botão de faturamento. ':'')+e.message;}
- finally{startingRobots=false;if(!robotTimer){el('run-robots').disabled=false;el('run-billing').disabled=false;}}
-};
+// 09/12/2026 (Edvaldo): botão 02B (só Aureon) removido; o 3 · ATUALIZAR TUDO já coleta o Aureon
 // 09/12/2026 (Edvaldo): Acesys lido direto do banco só quando ele pedir (sem agendamento); SAP + Aureon em botão próprio
-const ROBOT_BUTTONS=['run-robots','run-billing','run-acesys-db','run-sap-aureon'];
 function botaoRobo(id,path,kind,titulo,texto,iniciando){el(id).onclick=async()=>{
  if(startingRobots)return;startingRobots=true;ROBOT_BUTTONS.forEach(b=>el(b).disabled=true);
  try{
@@ -262,24 +254,22 @@ async function checkRobotConnections(){
 }
 el('connect-robots').onclick=async()=>{
  if(auth.currentUser?.uid!==OWNER)return;
- const button=el('connect-robots'),box=el('robot-status');button.disabled=true;box.hidden=false;box.textContent='01 — Conferindo conexão dos robôs…';
+ const button=el('connect-robots'),box=el('robot-status');button.disabled=true;box.hidden=false;box.textContent='Conferindo conexão dos robôs…';
  try{
   let checks=await checkRobotConnections();
   if(!checks.every(x=>x.ready)){
    const link=document.createElement('a');link.href='extrutech-pcp://conectar/';document.body.append(link);link.click();link.remove();
-   box.textContent='01 — Ligando os controles. Se o navegador perguntar, escolha Abrir. Nenhuma coleta será iniciada.';
+   box.textContent='Ligando os controles. Se o navegador perguntar, escolha Abrir. Nenhuma coleta será iniciada.';
    for(let attempt=0;attempt<12;attempt++){await new Promise(resolve=>setTimeout(resolve,1500));checks=await checkRobotConnections();if(checks.every(x=>x.ready))break;}
   }
-  box.textContent=checks.every(x=>x.ready)?'01 — ROBÔS CONECTADOS. Conciliação e fechamento disponíveis. Escolha a operação e confirme sua senha para executar.':'01 — Ainda não conectado: '+checks.filter(x=>!x.ready).map(x=>x.name).join(', ')+'. Na primeira utilização, execute INSTALAR_BOTAO_01.bat da pasta pcp_protegido uma única vez. Depois clique novamente em 01 — CONECTAR ROBÔS.';
+  box.textContent=checks.every(x=>x.ready)?'ROBÔS LIGADOS. Conciliação e fechamento disponíveis. Escolha a operação e confirme sua senha para executar.':'Robôs ainda não ligados: '+checks.filter(x=>!x.ready).map(x=>x.name).join(', ')+'. Na primeira utilização, execute INSTALAR_BOTAO_01.bat da pasta pcp_protegido uma única vez. Depois clique novamente em 1 · LIGAR ROBÔS.';
  }finally{button.disabled=false;}
 };
-el('robot-notices').onclick=()=>window.robotFeedback.open();
 function setRobotProgressDetail(text){el('robot-progress-detail').textContent=text;}
 function openRobotProgress(){const dialog=el('robot-progress-dialog');setRobotProgressDetail('Consultando atualizador…');if(!dialog.open)dialog.showModal();robotProgress();}
-el('robot-progress').onclick=openRobotProgress;
+el('robot-progress').onclick=()=>{openRobotProgress();window.robotFeedback.showIfAny();};
 el('robot-progress-refresh').onclick=robotProgress;
 el('robot-progress-close').onclick=()=>el('robot-progress-dialog').close();
-el('verify-position').onclick=async()=>{el('verify-position').disabled=true;try{await window.centralCloud.save({action:'confirmar_publicacao',obs:'Posição conferida para consulta da diretoria; números e horários das fontes preservados.'});el('message').textContent+=' · GRAVAÇÃO ONLINE CONFERIDA.';}catch(e){el('message').textContent='Não foi possível confirmar: '+e.message;}finally{el('verify-position').disabled=false;}};
 el('share').onclick=async()=>{try{await navigator.clipboard.writeText('https://edvaldomaia2020-blip.github.io/ferramentas-pcp/central/#painel');el('message').textContent='LINK COPIADO. Envie à diretoria. Cada pessoa precisa de um usuário autorizado de consulta; não compartilhe sua senha pessoal.';}catch(e){el('message').textContent='Link: https://edvaldomaia2020-blip.github.io/ferramentas-pcp/central/#painel · exige usuário autorizado.';}};
 el('backup').onclick=()=>{if(!cloudSnapshot||auth.currentUser?.uid!==OWNER)return;const url=URL.createObjectURL(new Blob([JSON.stringify({metadata:cloudMeta,data:cloudSnapshot},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='CENTRAL_ONLINE_V'+cloudMeta.revision+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 el('logout').onclick=()=>signOut(auth);el('reload').onclick=load;
