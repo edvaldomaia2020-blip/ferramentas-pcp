@@ -92,7 +92,7 @@
   }else if(body.action==='retirar_programacao'){
    if(!next._gestao.programacao[body.allocation])throw Error('Alocação não encontrada.');delete next._gestao.programacao[body.allocation];
   }else if(body.action==='previa'){
-   if(!window.previaView)throw Error('Tela da prévia não carregou.');next._gestao.previa=window.previaView.validar(body.previa);const n=next._gestao.previa.programacao.length;body={...body,obs:'Prévia de faturamento · '+n+' linha(s) de programação · '+body.obs};delete body.previa;
+   if(!window.previaView)throw Error('Tela da prévia não carregou.');const pv=window.previaView;next._gestao.previa=pv.validar(body.base&&pv.mesclar?pv.mesclar(body.base,body.previa,next._gestao.previa||{}):body.previa);const n=next._gestao.previa.programacao.length;body={...body,obs:'Prévia de faturamento · '+n+' linha(s) de programação · '+body.obs};delete body.previa;delete body.base;
   }else if(body.action==='pintura_producao'){
    if(!window.pinturaProducao)throw Error('Quadro da pintura não carregou.');body={...body,obs:window.pinturaProducao.aplicar(next,body)+' · '+body.obs};
   }else if(body.action==='tinta_estoque'){
