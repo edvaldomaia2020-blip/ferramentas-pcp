@@ -580,17 +580,25 @@
    // 09/12/2026: sem acento e palavra a palavra: cada palavra digitada precisa bater com o começo de uma palavra do cliente (ou o contrário: FORTE × FORT); texto contido no nome também vale
    const casa=(cli,v)=>{const c=norm(cli);if(c.includes(v))return true;const pc=c.split(' ');return v.split(' ').every(w=>pc.some(p=>p.startsWith(w)||(p.length>=3&&w.startsWith(p))))};
    const porCli=()=>{const v=norm(f.cliente.value);
-    if(!v){dl.innerHTML=optPed(r.saldos);painel.innerHTML='';return}
+    if(!v){dl.innerHTML=optPed(r.saldos);painel.innerHTML='';if(!f.pedido.value.trim())mostrar();return}
     const lista=r.saldos.filter(x=>casa(x.cliente,v));dl.innerHTML=optPed(lista);
     // trocou de cliente: o pedido de outro cliente sai do campo
     if(f.pedido.value.trim()&&!lista.some(x=>String(x.pedido)===f.pedido.value.trim())){f.pedido.value='';mostrar()}
-    if(!lista.length){painel.innerHTML='<div class="hint">Nenhum pedido com saldo a programar para este cliente (carteira a produzir de hoje).</div>';return}
+    // 09/12/2026 (Edvaldo, RODOBERG): ao puxar o cliente, A PROG. P7/P4 já mostram a soma do cliente
+    const caixas=(p7,p4,txt)=>{if(f.pedido.value.trim())return;o7.textContent=fmt(p7);o4.textContent=fmt(p4);o7.className='sal s7 p7'+(p7<1?' zero':'');o4.className='sal s4 p4'+(p4<1?' zero':'');hint.innerHTML=txt};
+    if(!lista.length){
+     const cart=input.carteira.filter(x=>casa(x.cliente,v)),peds=new Set(cart.map(x=>String(x.pedido)));
+     const ck=pr=>cart.filter(x=>x.prensa===pr).reduce((s,x)=>s+Number(x.kg||0),0),lk=k=>manual.programacao.filter(l=>peds.has(String(l.pedido))).reduce((s,l)=>s+(Number(l[k])||0),0);
+     const dias=[...new Set(manual.programacao.filter(l=>peds.has(String(l.pedido))).map(l=>br(l.dia)))].sort();
+     const txt=cart.length?'<b>'+esc(curto(cart[0].cliente))+'</b>: carteira P7 '+fmt(ck('P7'))+' · P4 '+fmt(ck('P4'))+' kg — <b>tudo já lançado</b> na programação (P7 '+fmt(lk('p7'))+' · P4 '+fmt(lk('p4'))+(dias.length?' · dias '+esc(dias.join(', ')):'')+'). Para mudar, ajuste as linhas nos dias.':'Cliente não encontrado na carteira a produzir de hoje (já atendido ou fora da carteira).';
+     painel.innerHTML='<div class="hint">'+txt+'</div>';caixas(0,0,txt);return}
     const tot=lista.reduce((o,x)=>({p7:o.p7+x.faltaP7,p4:o.p4+x.faltaP4,t:o.t+x.falta}),{p7:0,p4:0,t:0});
     const filasCli=r.filas.filter(x=>casa(x.cliente,v)).reduce((m,x)=>m.set(x.fila,(m.get(x.fila)||0)+x.kg),new Map());
     painel.innerHTML='<div class="clip"><div class="clih"><b>'+lista.length+' pedido(s) com saldo · A programar P7 '+fmt(tot.p7)+' · P4 '+fmt(tot.p4)+' · total '+fmt(tot.t)+' kg</b>'+(filasCli.size?'<span>já produzido: '+[...filasCli].map(([k,q])=>esc(k)+' '+fmt(q)).join(' · ')+'</span>':'')+'</div><div class="wrap clit"><table><thead><tr><th>Pedido</th><th>Cliente</th><th>Entrega</th><th class="n">A prog. P7</th><th class="n">A prog. P4</th><th class="n">Total</th><th>Já lançado</th></tr></thead><tbody>'+lista.map(x=>'<tr data-pv-pick="'+esc(x.pedido)+'"><td><b>'+esc(x.pedido)+'</b></td><td>'+esc(curto(x.cliente))+'</td><td>'+esc(br(x.entrega))+(x.entrega&&x.entrega<hoje?' <span class="al">atras.</span>':'')+'</td><td class="n">'+fmt(x.faltaP7)+'</td><td class="n">'+fmt(x.faltaP4)+'</td><td class="n">'+fmt(x.falta)+'</td><td>'+(x.progP7+x.progP4>0?'P7 '+fmt(x.progP7)+' · P4 '+fmt(x.progP4):'—')+'</td></tr>').join('')+'</tbody></table></div><div class="cv-note">Clique em um pedido para preencher o lançamento.</div></div>';
     painel.querySelectorAll('[data-pv-pick]').forEach(tr=>tr.onclick=()=>{f.pedido.value=tr.dataset.pvPick;mostrar();f.p7.focus()});
     // cliente com um pedido só: já preenche o pedido e mostra A PROG. P7/P4
-    if(lista.length===1&&!f.pedido.value.trim()){f.pedido.value=lista[0].pedido;mostrar()}};
+    if(lista.length===1&&!f.pedido.value.trim()){f.pedido.value=lista[0].pedido;mostrar()}
+    else caixas(tot.p7,tot.p4,'<b>'+esc(curto(lista[0].cliente))+'</b>: '+lista.length+' pedidos — a programar P7 <b>'+fmt(tot.p7)+'</b> · P4 <b>'+fmt(tot.p4)+'</b> kg (soma do cliente). Clique no pedido abaixo para lançar.')};
    let ultCli=null;f.cliente.addEventListener('input',()=>{if(f.cliente.value===ultCli)return;ultCli=f.cliente.value;porCli()});
    f.pedido.addEventListener('input',mostrar);f.pedido.addEventListener('change',mostrar)}
   if(host.querySelector('#pv-add'))host.querySelector('#pv-add').onsubmit=e=>{e.preventDefault();const f=e.target.elements,p7=Number(f.p7.value||0),p4=Number(f.p4.value||0);
