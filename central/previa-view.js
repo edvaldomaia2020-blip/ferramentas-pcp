@@ -215,9 +215,9 @@
 @media(max-width:1250px){.pvx .split{grid-template-columns:1fr}}`;
  document.head.append(css);
  const anoOk=v=>/^20[2-9]\d-\d{2}-\d{2}$/.test(String(v||''));
- let draft=null,draftOf=null,dirty=false,savedAt=null,novaPubAviso=false,recuperadoEm=null,selDia=null,exeAbertos=new Set(),exeDestino=null,abertoOrig=false,abertoPint=false,abertoSug=false,abertoDist=false,distAnt=true,abertoS1=true;
+ let draft=null,draftBase=null,draftOf=null,dirty=false,savedAt=null,novaPubAviso=false,recuperadoEm=null,selDia=null,exeAbertos=new Set(),exeDestino=null,abertoOrig=false,abertoPint=false,abertoSug=false,abertoDist=false,distAnt=true,abertoS1=true;
  const LS_KEY='pcp.pvdraft.v1';
- const guardar=()=>{try{localStorage.setItem(LS_KEY,JSON.stringify({draft,dirty:true,at:Date.now()}))}catch(e){}};
+ const guardar=()=>{try{localStorage.setItem(LS_KEY,JSON.stringify({draft,base:draftBase||null,dirty:true,at:Date.now()}))}catch(e){}};
  const limparGuardado=()=>{try{localStorage.removeItem(LS_KEY)}catch(e){}};
  const lerGuardado=()=>{try{const x=JSON.parse(localStorage.getItem(LS_KEY)||'null');return x&&x.draft&&x.dirty?x:null}catch(e){return null}};
  const hhmm=t=>new Date(t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
@@ -263,11 +263,13 @@
   if(!P){host.insertAdjacentHTML('beforeend','<p class="cv-error">Motor da prévia não carregou. Recarregue a página.</p>');return}
   const pub=ctx.meta?.publicacao||'';
   if(montar&&!owner){host.insertAdjacentHTML('beforeend','<h2>MONTAR PROGRAMAÇÃO</h2><p class="cv-note">Somente o acesso pessoal de Edvaldo monta a programação. A consulta fica em FATURAMENTO › PRÉVIA DE FATURAMENTO.</p>');return}
-  if(montar&&owner&&!draft){const g=lerGuardado();if(g){draft=g.draft;dirty=true;draftOf=pub;recuperadoEm=g.at}}
-  if(!draft||(draftOf!==pub&&!dirty)){draft=structuredClone(d._gestao?.previa||{});draftOf=pub;dirty=false}
+  if(montar&&owner&&!draft){const g=lerGuardado();if(g){draft=g.draft;draftBase=g.base||false;dirty=true;draftOf=pub;recuperadoEm=g.at}}
+  if(!draft||(draftOf!==pub&&!dirty)){draft=structuredClone(d._gestao?.previa||{});draftBase=null;draftOf=pub;dirty=false}
   else if(draftOf!==pub){draftOf=pub;novaPubAviso=true}
   const D=montar?draft:structuredClone(d._gestao?.previa||{});
   D.programacao??=[];D.retirados??=[];D.pinturaManual??={};D.pinturaRemovidas??=[];D.pinturaOrdem??=[];D.agrupados??=P.AGRUPADOS_PADRAO.slice();D.prioridadePintura??=[];D.foraCarteira??={};D.prioridadeFila??={};D.faturarEmFila??={};
+  // 09/12/2026: retrato da publicação no momento em que esta tela começou a editar; o salvar manda só o que mudou desde ele
+  if(montar&&draftBase===null)draftBase=structuredClone(D);
   const planoLista=()=>(D.planoDez?.lista||(window.distribuirDezembro?.PLANO||[])).map(x=>x.slice());
   const planoTirados=()=>(D.planoDez?.removidos||[]).map(String);
   const hoje=dayNow(),ini=D.inicio&&D.inicio>hoje?D.inicio:hoje;
@@ -659,7 +661,7 @@
   (host.querySelector('#pv-xlsx')||{}).onchange=async e=>{const f=e.target.files[0];if(!f)return;u.show('Lendo a planilha…',true);
    try{const x=await importarPlanilha(f,d);Object.assign(draft,x.manual);dirty=true;guardar();D.previsto={...(D.previsto||{}),...x.previsto};D.previstoPlanilha=Object.keys(x.previsto).filter(k=>!x.manual.ultimoDiaFaturamento||k<=x.manual.ultimoDiaFaturamento).sort();D.pedidosDia={...(D.pedidosDia||{}),...x.pedidosDia};dirty=true;host.innerHTML='<p id="cv-status" role="status"></p>';render(host,ctx,u,modo);u.show('Planilha importada: '+x.manual.programacao.length+' linhas de programação, previsto de '+Object.keys(x.previsto).length+' dias (hoje e dias passados ficam congelados como na planilha) e '+Object.keys(x.manual.faturarEmFila).length+' datas manuais das filas.'+(x.semPar.length?' Guardadas pelo nome do cliente (sem fila igual hoje): '+x.semPar.join(', ')+'.':'')+' Confira e use SALVAR E PUBLICAR.',true)}
    catch(err){u.show('Não foi possível importar: '+err.message)}};
-  host.querySelector('#pv-reset').onclick=()=>{draft=null;dirty=false;limparGuardado();host.innerHTML='<p id="cv-status" role="status"></p>';render(host,ctx,u,modo)};
+  host.querySelector('#pv-reset').onclick=()=>{draft=null;draftBase=null;dirty=false;limparGuardado();host.innerHTML='<p id="cv-status" role="status"></p>';render(host,ctx,u,modo)};
   const salvar=async()=>{const obs=(host.querySelector('#pv-obs')?.value||'').trim()||('Edição no site às '+hhmm(Date.now()));
    {const pub0=(d._gestao?.previa?.programacao||[]).filter(x=>x.dia>=hoje),novas=D.programacao.filter(x=>x.dia>=hoje),perdidas=pub0.length-novas.length;
     if(perdidas>=5&&!confirm('Atenção: esta gravação remove '+perdidas+' linha(s) de programação de hoje em diante ('+pub0.length+' publicadas, '+novas.length+' agora). Deseja gravar mesmo assim?'))return}
@@ -670,7 +672,7 @@
    // por pedido: alimenta o quadro "faturamento do dia" de MATERIAIS FATURADOS
    const ped={};for(const [k,v]of Object.entries(D.pedidosDia||{}))if((k<=hoje||fixo.has(k))&&k>=soma(s1,-35))ped[k]=v;
    for(const x of r.dias)if((!fixo.has(x.data)||(x.data===hoje&&hojeNovo))&&(x.data>hoje||(x.data===hoje&&(hojeNovo||!(ped[hoje]||[]).length)))&&x.data<=soma(s1,25)){const a=porPedido(x.faturamentoItens);if(a.length)ped[x.data]=a}
-   const body={action:'previa',previa:{...structuredClone(draft),previsto:prev,pedidosDia:ped},obs};const ok=await save(body);if(ok){draft=null;draftOf=null;dirty=false;savedAt=Date.now();limparGuardado();novaPubAviso=false;if(window.centralMenu?.loaded)window.centralMenu.loaded();else{host.innerHTML='<p id="cv-status" role="status"></p>';render(host,ctx,u,modo)}}};
+   const body={action:'previa',previa:{...structuredClone(draft),previsto:prev,pedidosDia:ped},...(draftBase?{base:structuredClone(draftBase)}:{}),obs};const ok=await save(body);if(ok){draft=null;draftBase=null;draftOf=null;dirty=false;savedAt=Date.now();limparGuardado();novaPubAviso=false;if(window.centralMenu?.loaded)window.centralMenu.loaded();else{host.innerHTML='<p id="cv-status" role="status"></p>';render(host,ctx,u,modo)}}};
   if(owner){host.querySelector('#pv-save').onclick=salvar;host.querySelector('#pv-save-top').onclick=salvar}
  }
  /* Validação da gravação (usada por centralViews.action). */
@@ -715,5 +717,40 @@
    planoDez={lista,removidos}}
   return {...(planoDez?{planoDez}:{}),...(Object.keys(producaoConf).length?{producaoConf}:{}),pinturaManual,pinturaRemovidas,pinturaOrdem,previsto,pedidosDia,previstoPlanilha,programacao:prog,agrupados:list(p.agrupados),retirados:list(p.retirados),prioridadePintura:list(p.prioridadePintura),foraCarteira:fora,prioridadeFila:prio,faturarEmFila:fat,...(p.ultimoDiaFaturamento?{ultimoDiaFaturamento:p.ultimoDiaFaturamento}:{})};
  }
- window.previaView={render,validar};
+ /* 09/12/2026: mescla da gravação. base = publicação quando esta tela começou a editar; mine = tela;
+    atual = publicação online agora. Só o que esta tela mudou desde a base vai por cima do online,
+    assim uma tela antiga (outra aba, outro PC, rascunho recuperado) não apaga o que outra tela salvou. */
+ function mesclar(base,mine,atual){
+  base=base||{};mine=mine||{};atual=atual||{};
+  const isObj=x=>x&&typeof x==='object'&&!Array.isArray(x);
+  const canon=x=>Array.isArray(x)?'['+x.map(canon).join(',')+']':isObj(x)?'{'+Object.keys(x).filter(k=>x[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+canon(x[k])).join(',')+'}':JSON.stringify(x===undefined?null:x);
+  const eq=(a,b)=>canon(a)===canon(b);
+  const out=structuredClone(atual);
+  // previsto e pedidos por dia são recalculados pela tela na hora de salvar
+  for(const k of ['previsto','pedidosDia'])if(k in mine)out[k]=structuredClone(mine[k]);
+  // linhas da programação: online − o que esta tela tirou + o que esta tela acrescentou (por contagem)
+  {const chave=x=>[x.dia,String(x.pedido),Number(x.p7||0),Number(x.p4||0),x.turno||'',x.faturarEm||''].join('|');
+   const cont=a=>{const m=new Map();for(const x of a)m.set(chave(x),(m.get(chave(x))||0)+1);return m};
+   const B=Array.isArray(base.programacao)?base.programacao:[],M=Array.isArray(mine.programacao)?mine.programacao:[],A=Array.isArray(atual.programacao)?atual.programacao:[];
+   const cb=cont(B),cm=cont(M),tirar=new Map(),por=new Map();
+   for(const [k,n]of cb){const m=cm.get(k)||0;if(n>m)tirar.set(k,n-m)}
+   for(const [k,n]of cm){const b=cb.get(k)||0;if(n>b)por.set(k,n-b)}
+   const res=[];for(const x of A){const k=chave(x),t=tirar.get(k)||0;if(t>0){tirar.set(k,t-1);continue}res.push(structuredClone(x))}
+   const acrescentar=[];for(let i=M.length-1;i>=0;i--){const k=chave(M[i]),n=por.get(k)||0;if(n>0){por.set(k,n-1);acrescentar.unshift(structuredClone(M[i]))}}
+   out.programacao=res.concat(acrescentar)}
+  // objetos simples: mescla chave a chave (em profundidade); listas e planoDez vão inteiros se mudaram
+  const aplicar=(alvo,b,m)=>{
+   for(const k of new Set([...Object.keys(b||{}),...Object.keys(m||{})])){
+    const bv=b?.[k],mv=m?.[k];if(eq(bv,mv))continue;
+    if(mv===undefined){delete alvo[k];continue}
+    if(isObj(mv)&&isObj(bv)&&isObj(alvo[k]))aplicar(alvo[k],bv,mv);else alvo[k]=structuredClone(mv)}};
+  for(const k of new Set([...Object.keys(base),...Object.keys(mine)])){
+   if(k==='previsto'||k==='pedidosDia'||k==='programacao')continue;
+   const bv=base[k],mv=mine[k];
+   if(eq(bv,mv)){if(out[k]===undefined&&mv!==undefined)out[k]=structuredClone(mv);continue}
+   if(mv===undefined){delete out[k];continue}
+   if(k!=='planoDez'&&isObj(mv)&&isObj(bv)&&isObj(out[k]))aplicar(out[k],bv,mv);else out[k]=structuredClone(mv)}
+  return out;
+ }
+ window.previaView={render,validar,mesclar};
 })();
