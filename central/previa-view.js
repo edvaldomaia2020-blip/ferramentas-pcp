@@ -478,7 +478,8 @@
    const exD=PM&&PM.producao(d)?PM.executar(dSel.data,doDia.map(l=>({ordem:l.ordem,pedido:l.pedido,tf:l.tf,p7:l.p7,p4:l.p4})),d,D):null;
    const temExD=exD&&(exD.exec.size||exD.extras.length);
    function exeHoje(l){if(!temExD)return '';return ['P7','P4'].filter(pr=>l[pr.toLowerCase()]>0).map(pr=>{const kg=exD.exec.get(l.ordem+'|'+pr)||0,st=PM.status(l[pr.toLowerCase()],kg);if(kg<=0.5)return '';return '<span class="exe '+st.cls+'" title="'+pr+': apontado '+fmt(kg)+' de '+fmt(l[pr.toLowerCase()])+' kg (AceManager até '+esc(PM.emTxt(d))+')">'+(l.p7&&l.p4?pr+' ':'')+esc(st.txt)+'</span> '}).join('')}
-   const extraHoje=t=>temExD?exD.extras.filter(x=>x.turno===t).map(x=>'<tr class="extra"><td>+</td><td><b>'+esc(x.pedido)+'</b></td><td>'+esc(curto(x.cliente||carteira.get(x.pedido)||''))+'</td><td colspan="8"><span class="maq '+x.prensa.toLowerCase()+'">'+x.prensa+'</span> produzido sem estar programado neste dia: <b>'+fmt(x.kg)+' kg</b></td><td><span class="exe fo">fora da programação</span></td><td>'+t+'</td><td></td></tr>').join(''):'';
+   const dispLinha=(xs,cols)=>xs.length?'<tr class="disp"><td colspan="'+cols+'">Limpo da tela (produzido fora da programação): '+xs.map(x=>'<b>'+esc(x.pedido)+'</b> '+x.prensa+' '+fmt(x.kg)+' kg <button type="button" class="lnk" data-ex-undisp="'+esc(x.pedido+'|'+x.prensa+'|'+x.turno)+'">voltar</button>').join(' · ')+'</td></tr>':'';
+   const extraHoje=t=>temExD?exD.extras.filter(x=>x.turno===t).map(x=>'<tr class="extra"><td>+</td><td><b>'+esc(x.pedido)+'</b></td><td>'+esc(curto(x.cliente||carteira.get(x.pedido)||''))+'</td><td colspan="8"><span class="maq '+x.prensa.toLowerCase()+'">'+x.prensa+'</span> produzido sem estar programado neste dia: <b>'+fmt(x.kg)+' kg</b></td><td><span class="exe fo">fora da programação</span></td><td>'+t+'</td><td><button type="button" class="plimp" data-ex-disp="'+esc(x.pedido+'|'+x.prensa+'|'+t)+'" title="Tirar esta linha da tela (o produzido continua valendo para o pedido)">limpar</button></td></tr>').join('')+dispLinha(exD.dispensados.filter(x=>x.turno===t),14):'';
    h+='<div class="split"><div class="scol">'+hForm+'</div><div class="tcol">';
    ['Dia','Noite'].forEach(t=>{const ls=doDia.filter(l=>l.tf===t);h+='<div class="turno '+t.toLowerCase()+'"><div class="th">TURNO '+t.toUpperCase()+' · P7 '+fmt(usoT[t].p7)+' / '+fmt(capT.P7)+' kg · P4 '+fmt(usoT[t].p4)+' / '+fmt(capT.P4)+' kg</div><div class="wrap"><table class="prog">'+cab+'<tbody>'+(ls.length?ls.map(linhaHtml).join(''):'<tr><td colspan="14" class="vz">nenhum pedido neste turno</td></tr>')+extraHoje(t)+'</tbody></table></div></div>'});
    h+='</div></div>';
@@ -503,6 +504,7 @@
    const detalhe=k=>{const [ped,pr]=k.split('|'),it=ex.itens.get(k)||[],ic=(d.programacao_origem?.itens||[]).filter(i=>String(i.pedido)===ped&&i.prensa===pr&&nv(i.kg)>0.5);
     return '<tr class="det"><td colspan="12"><b>Itens produzidos em '+esc(br(dia))+' ('+pr+')</b>'+(it.length?'<table><thead><tr><th>Item</th><th>Perfil</th><th>Cor</th><th>Turno</th><th class="n">Peças</th><th class="n">kg</th></tr></thead><tbody>'+it.slice().sort((a,b)=>nv(a.item)-nv(b.item)).map(i=>'<tr><td>'+esc(i.item)+'</td><td>'+esc(i.perfil||'')+'</td><td>'+esc(i.cor||'')+'</td><td>'+esc(i.turno||'')+'</td><td class="n">'+fmt(i.pecas)+'</td><td class="n">'+fmt(i.kg)+'</td></tr>').join('')+'</tbody></table>':' <span class="nt">nenhum apontamento.</span><br>')
      +'<b>Itens com saldo na carteira ('+pr+')</b>'+(ic.length?'<table><thead><tr><th>Item</th><th>Perfil</th><th>Cor</th><th>Entrega</th><th class="n">Saldo kg</th></tr></thead><tbody>'+ic.slice().sort((a,b)=>nv(a.item)-nv(b.item)).map(i=>'<tr><td>'+esc(i.item)+'</td><td>'+esc(i.perfil||'')+'</td><td>'+esc(i.cor||'')+'</td><td>'+esc(br(i.entrega||''))+'</td><td class="n">'+fmt(i.kg)+'</td></tr>').join('')+'</tbody></table>':' <span class="nt">nenhum: terminou nesta prensa.</span>')+'</td></tr>'};
+   const dispLinhaP=xs=>xs.length?'<tr class="disp"><td colspan="12">Limpo da tela (produzido fora da programação): '+xs.map(x=>'<b>'+esc(x.pedido)+'</b> '+x.prensa+' '+fmt(x.kg)+' kg <button type="button" class="lnk" data-ex-undisp="'+esc(x.pedido+'|'+x.prensa+'|'+x.turno)+'">voltar</button>').join(' · ')+'</td></tr>':'';
    const usados=new Set();
    const linhaX=(l,pr,i)=>{const k=String(l.pedido)+'|'+pr,prog=nv(l[pr.toLowerCase()]),kg=ex.exec.get(l.ordem+'|'+pr)||0,st=PM.status(prog,kg),saldo=Math.max(0,prog-kg),aj=Object.prototype.hasOwnProperty.call(ex.ajustes,k);
     let segue='—';
@@ -518,7 +520,8 @@
     const ext=ex.extras.filter(x=>x.turno===t).sort((a,b)=>b.kg-a.kg);
     h+='<div class="turno '+t.toLowerCase()+'"><div class="th">TURNO '+t.toUpperCase()+' · '+['P7','P4'].map(pr=>pr+' executado '+fmt(eT(pr))+' de '+fmt(pT(pr))+' kg'+(fT(pr)>=1?' (+'+fmt(fT(pr))+' fora)':'')).join(' · ')+'</div><div class="wrap"><table class="exe-t">'+cabX+'<tbody>'
      +(rows.length?rows.map(([l,pr],i)=>linhaX(l,pr,i)).join(''):'<tr><td colspan="12" class="vz">nada programado neste turno</td></tr>')
-     +ext.map(x=>{const k=x.pedido+'|'+x.prensa;return '<tr class="extra lin" data-ex-abre="'+esc(k)+'"><td>+</td><td><b>'+esc(x.pedido)+'</b></td><td>'+esc(curto(x.cliente||carteira.get(x.pedido)||PM.clienteDe(d,D,x.pedido)))+'</td><td><span class="maq '+x.prensa.toLowerCase()+'">'+x.prensa+'</span></td><td class="n">—</td><td><span class="exe fo">fora da programação</span></td><td class="n"><b>'+fmt(x.kg)+'</b></td><td class="n">—</td><td class="n">'+fmt(cartKey.get(k)||0)+'</td><td class="n">'+fmt(adiKey.get(k)||0)+'</td><td><input class="paj" type="number" min="0" step="1" data-ex-aj="'+esc(k)+'" value="'+(Object.prototype.hasOwnProperty.call(ex.ajustes,k)?Math.round(nv(ex.ajustes[k])):'')+'" placeholder="'+fmt(ex.aceTot.get(k)||0)+'"></td><td>—</td></tr>'+(exeAbertos.has(dia+'|'+k)?detalhe(k):'')}).join('')
+     +ext.map(x=>{const k=x.pedido+'|'+x.prensa;return '<tr class="extra lin" data-ex-abre="'+esc(k)+'"><td>+</td><td><b>'+esc(x.pedido)+'</b></td><td>'+esc(curto(x.cliente||carteira.get(x.pedido)||PM.clienteDe(d,D,x.pedido)))+'</td><td><span class="maq '+x.prensa.toLowerCase()+'">'+x.prensa+'</span></td><td class="n">—</td><td><span class="exe fo">fora da programação</span></td><td class="n"><b>'+fmt(x.kg)+'</b></td><td class="n">—</td><td class="n">'+fmt(cartKey.get(k)||0)+'</td><td class="n">'+fmt(adiKey.get(k)||0)+'</td><td><input class="paj" type="number" min="0" step="1" data-ex-aj="'+esc(k)+'" value="'+(Object.prototype.hasOwnProperty.call(ex.ajustes,k)?Math.round(nv(ex.ajustes[k])):'')+'" placeholder="'+fmt(ex.aceTot.get(k)||0)+'"></td><td><button type="button" class="plimp" data-ex-disp="'+esc(k+'|'+t)+'" title="Tirar esta linha da tela (o produzido continua valendo para o pedido)">limpar</button></td></tr>'+(exeAbertos.has(dia+'|'+k)?detalhe(k):'')}).join('')
+     +dispLinhaP(ex.dispensados.filter(x=>x.turno===t))
      +'</tbody></table></div></div>'});
    h+='</div>';
   }
@@ -628,6 +631,8 @@
    host.querySelectorAll('[data-ex-lev]').forEach(b=>b.onclick=()=>{const [ped,pr,kg]=b.dataset.exLev.split('|'),n=Number(kg);if(!exeDestino||!(n>=1))return;
     D.programacao.push({dia:exeDestino,pedido:ped,p7:pr==='P7'?n:0,p4:pr==='P4'?n:0});const c=cf();c.levado??={};c.levado[ped+'|'+pr]={dia:exeDestino,kg:n};again()});
    host.querySelectorAll('[data-ex-bx]').forEach(b=>b.onclick=()=>{const c=cf();c.baixa??={};c.baixa[b.dataset.exBx]=true;again()});
+   host.querySelectorAll('[data-ex-disp]').forEach(b=>b.onclick=()=>{const c=cf();c.dispensado??={};c.dispensado[b.dataset.exDisp]=true;again()});
+   host.querySelectorAll('[data-ex-undisp]').forEach(b=>b.onclick=()=>{const c=cf();if(c.dispensado)delete c.dispensado[b.dataset.exUndisp];again()});
    host.querySelectorAll('[data-ex-unbx]').forEach(b=>b.onclick=()=>{const c=cf();if(c.baixa)delete c.baixa[b.dataset.exUnbx];again()});
    host.querySelector('#ex-conf')?.addEventListener('click',()=>{const c=cf();c.conferido=true;c.em=new Date().toISOString();again()});
    host.querySelector('#ex-desconf')?.addEventListener('click',()=>{const c=cf();delete c.conferido;delete c.em;again()});}
@@ -685,13 +690,14 @@
    if(Object.keys(o).length){pinturaManual[key]=o;nPm++}}
   const pinturaRemovidas=(Array.isArray(p.pinturaRemovidas)?p.pinturaRemovidas:[]).map(x=>String(x).slice(0,160)).filter(x=>x.includes('|')).slice(0,200);
   const pinturaOrdem=[...new Set((Array.isArray(p.pinturaOrdem)?p.pinturaOrdem:[]).map(x=>String(x).slice(0,160)).filter(x=>x.includes('|')))].slice(0,400);
-  // 04/12/2026: conferência do executado × programado ({'AAAA-MM-DD':{conferido,em,ajustes,levado,baixa}})
+  // 04/12/2026: conferência do executado × programado ({'AAAA-MM-DD':{conferido,em,ajustes,levado,baixa,dispensado}})
   const producaoConf={};{const okKey=k=>/^\d+\|P[74]$/.test(k);
    for(const [dia,v]of Object.entries(p.producaoConf||{}).sort().slice(-60)){if(!okDate(dia)||!v||typeof v!=='object')continue;const o={};
     if(v.conferido===true){o.conferido=true;if(typeof v.em==='string')o.em=v.em.slice(0,30)}
     const aj={};for(const [k,kg]of Object.entries(v.ajustes||{}))if(okKey(k)&&Number(kg)>=0&&Number(kg)<=200000)aj[k]=Math.round(Number(kg));if(Object.keys(aj).length)o.ajustes=aj;
     const lv={};for(const [k,x]of Object.entries(v.levado||{}))if(okKey(k)&&x&&okDate(x.dia)&&Number(x.kg)>0)lv[k]={dia:x.dia,kg:Math.round(Number(x.kg))};if(Object.keys(lv).length)o.levado=lv;
     const bx={};for(const [k,x]of Object.entries(v.baixa||{}))if(okKey(k)&&x===true)bx[k]=true;if(Object.keys(bx).length)o.baixa=bx;
+    const ds={};for(const [k,x]of Object.entries(v.dispensado||{}))if(/^\d+\|P[74]\|(Dia|Noite)$/.test(k)&&x===true)ds[k]=true;if(Object.keys(ds).length)o.dispensado=ds;
     if(Object.keys(o).length)producaoConf[dia]=o}}
   // lista de prioridades de dezembro editada no site (03/12/2026)
   let planoDez;

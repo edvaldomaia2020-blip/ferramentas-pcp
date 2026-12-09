@@ -6,7 +6,10 @@
      o saldo e o botão para levar o saldo a outro dia ou dar baixa. Produção sem programação vira linha extra no turno em que saiu.
    - Casamento por pedido + prensa: primeiro o produzido no mesmo turno da linha, depois o produzido do pedido no outro turno do dia.
    - Conferência do Edvaldo em _gestao.previa.producaoConf['AAAA-MM-DD'] = {conferido, em, ajustes:{'PEDIDO|P7':kg},
-     levado:{'PEDIDO|P7':{dia,kg}}, baixa:{'PEDIDO|P7':true}}; grava com SALVAR ALTERAÇÕES (mesmo rascunho da Montar).
+     levado:{'PEDIDO|P7':{dia,kg}}, baixa:{'PEDIDO|P7':true}, dispensado:{'PEDIDO|P7|Dia':true}}; grava com SALVAR ALTERAÇÕES (mesmo rascunho da Montar).
+   - 09/12/2026 (Edvaldo: "limpe isso que consta como produzido sem estar programado"): linha "fora da programação" pode ser limpa
+     (dispensado, por pedido + prensa + turno do dia). Só some da tela e dos totais de "fora"; o produzido continua valendo para as
+     linhas programadas do pedido.
    Nada aqui altera Acesys, SAP ou a carteira. */
 (()=>{
  'use strict';
@@ -39,9 +42,9 @@
   for(const pass of [0,1])for(const l of linhas)for(const pr of PR){const need=precisa(l,pr);if(need<=0)continue;const k=String(l.pedido)+'|'+pr,p=pool.get(k);if(!p)continue;
    const id=l.ordem+'|'+pr,ja=exec.get(id)||0;let falta=need-ja;if(falta<=0)continue;
    const ts=pass===0?[l.tf]:TUR.filter(t=>t!==l.tf);for(const t of ts){const u=Math.min(falta,p[t]);if(u>0){p[t]-=u;falta-=u;exec.set(id,(exec.get(id)||0)+u)}}}
-  const extras=[];
-  for(const [k,p]of pool)for(const t of TUR)if(p[t]>=1){const [pedido,prensa]=k.split('|');extras.push({pedido,prensa,turno:t,kg:p[t],cliente:cliente.get(pedido)||''})}
-  return {exec,extras,itens,aceTot,ajustes:aj,conf};
+  const extras=[],dispensados=[],disp=conf.dispensado||{};
+  for(const [k,p]of pool)for(const t of TUR)if(p[t]>=1){const [pedido,prensa]=k.split('|'),x={pedido,prensa,turno:t,kg:p[t],cliente:cliente.get(pedido)||''};(disp[k+'|'+t]===true?dispensados:extras).push(x)}
+  return {exec,extras,dispensados,itens,aceTot,ajustes:aj,conf};
  }
 
  /* cliente de um pedido que já saiu da carteira: produção publicada ou lista de prioridades de dezembro */
@@ -67,6 +70,7 @@
 .pvx table.exe-t td.neg{color:#B42318;font-weight:700}.pvx table.exe-t td.aj{background:#FFF8E6!important}
 .pvx table.exe-t input.paj{width:74px;font:inherit;font-size:11px;padding:2px 4px;text-align:right}
 .pvx button.plev{background:#0F766E;border-color:#0F766E;font-size:10px;padding:3px 7px}.pvx button.pbx{background:#fff;color:#4A5565;border-color:#9AA5B1;font-size:10px;padding:3px 6px}
+.pvx button.plimp{background:#fff;color:#4A5565;border-color:#9AA5B1;font-size:10px;padding:2px 6px;margin-left:4px}.pvx tr.disp td{background:#FAFBFD!important;color:#6B7480;font-size:11px}
 .pvx .levok{color:#1E7B34;font-size:10px;font-weight:700}.pvx .bxok{color:#4A5565;font-size:10px;font-weight:700}
 .pvx table.exe-t tr.det td{background:#FAFBFD!important;white-space:normal;padding:6px 10px 8px 26px;font-size:11px;color:#4A5565}.pvx tr.det table{width:auto;min-width:420px;margin:2px 0 6px}`;
  function css(){if(!document.getElementById('exe-css')){const s=document.createElement('style');s.id='exe-css';s.textContent=CSS;document.head.append(s)}}
