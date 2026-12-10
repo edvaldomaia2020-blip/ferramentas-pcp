@@ -234,7 +234,7 @@ function botaoRobo(id,path,kind,titulo,texto,iniciando){el(id).onclick=async()=>
   if(!await confirmRobotPassword(titulo,texto))return;
   robotBar('Robôs · '+iniciando,'run');
   await robotCall(path,'POST');watchStarted('conciliacao',kind);await robotProgress();
- }catch(e){robotBar('Robôs · NÃO INICIADO · detalhes em ANDAMENTO E AVISOS','fail');setRobotProgressDetail('NÃO INICIADO: '+(/404|Not Found/i.test(e.message)?'o atualizador deste computador ainda não tem este botão (reinicie o INICIAR_ATUALIZADOR.bat). ':'')+e.message;}
+ }catch(e){robotBar('Robôs · NÃO INICIADO · detalhes em ANDAMENTO E AVISOS','fail');setRobotProgressDetail('NÃO INICIADO: '+(/404|Not Found/i.test(e.message)?'o atualizador deste computador ainda não tem este botão (reinicie o INICIAR_ATUALIZADOR.bat). ':'')+e.message);}
  finally{startingRobots=false;if(!robotTimer)ROBOT_BUTTONS.forEach(b=>el(b).disabled=false);}
 };}
 botaoRobo('run-acesys-db','/run-leitura-acesys','leitura_acesys','Atualizar leitura do Acesys','Lê o Acesys direto do banco (somente leitura), recalcula os painéis e publica. Aureon e SAP ficam com a última coleta. Leva cerca de 1 minuto e não usa a tela do computador. Confirme sua senha.','INICIANDO LEITURA DO ACESYS PELO BANCO…');
