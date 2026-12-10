@@ -1,6 +1,7 @@
 /* 07/12/2026 (Edvaldo, P10/P12/P17): aba REGRAS E DECISÕES. Só o acesso pessoal do Edvaldo.
    Lê e grava pelo serviço local do computador PCP (127.0.0.1:8771, regras_central.py). Salvar não coleta nem publica:
    o robô usa as regras na próxima rodada (02 / PUBLICAR).
+   10/12/2026 (Edvaldo, estudo de 09/12): SOBRAS DE DEZEMBRO CONGELADAS (provisório), seção congelado_dezembro.
    10/12/2026 (Edvaldo, comercial): coluna Limite dez. kg por cliente (MGM 5.000 kg), lida pela Carga vs Capacidade.
    07/12/2026: a VERIFICAR REJEIÇÃO saiu da Visão Geral e veio para cá (marcar REJEITADO/SUCATA, MANTER/EXCLUIR por pedido/item). */
 (()=>{
@@ -55,6 +56,8 @@
    if(!L)return;
    area.querySelectorAll('[data-row]').forEach(tr=>{const [k,i]=tr.dataset.row.split(':'),o=L[k][Number(i)];tr.querySelectorAll('[data-f]').forEach(e=>{const f=e.dataset.f;
     if(f.startsWith('dia'))return;o[f]=e.type==='checkbox'?e.checked:e.value});if(k==='cli')o.dias_semana=[...tr.querySelectorAll('[data-f^="dia"]')].filter(e=>e.checked).map(e=>Number(e.dataset.f.slice(3)))});
+   const cg=area.querySelector('#rg-cong');if(cg){const c=R.congelado_dezembro=R.congelado_dezembro||{};c.ativo=cg.querySelector('[data-c=ativo]').checked;c.origem=cg.querySelector('[data-c=origem]').value;
+    for(const k of ['P7','P4','Pintura']){c[k]=c[k]||{};c[k].cap_kg=cg.querySelector('[data-c="'+k+'.cap_kg"]').value;c[k].livre_kg=cg.querySelector('[data-c="'+k+'.livre_kg"]').value}}
    area.querySelectorAll('[data-param]').forEach(e=>{const k=e.dataset.param,v=Number(String(e.value).replace(',','.'));R.parametros[k]=PCT.has(k)?v/100:v});
   }
   function doc(){
@@ -62,6 +65,8 @@
    for(const x of L.ped){const p=String(x.pedido).trim();if(!p)continue;if(out.pedidos[p])throw Error('Pedido '+p+' aparece duas vezes.');out.pedidos[p]={decisao:x.decisao,depende:String(x.depende||'').split(/[,; ]+/).filter(Boolean),obs:x.obs||'',em:x.em||'',origem:x.origem||'Central'}}
    for(const x of L.cli){const n=String(x.nome).trim();if(!n)continue;const lim=String(x.limite_dezembro_kg??'').trim(),limN=lim===''?'':Number(lim.replace(/\./g,'').replace(',','.'));if(lim!==''&&!(limN>=0))throw Error('Limite de dezembro de '+n+': número inválido.');out.clientes[n]={limite_dezembro_kg:limN,carga_min_kg:x.carga_min_kg,carga_fatura_embalado:!!x.carga_fatura_embalado,aceita_parcial:!!x.aceita_parcial,parcial_min_kg:x.parcial_min_kg,so_100:!!x.so_100,espera_todos_pedidos:!!x.espera_todos_pedidos,fora_da_previsao:!!x.fora_da_previsao,dias_semana:x.dias_semana||[],obs:x.obs||''}}
    for(const x of L.gru){const n=String(x.nome).trim();if(n)out.grupos[n]=String(x.membros||'').split(',').map(s=>s.trim()).filter(Boolean)}
+   if(R.congelado_dezembro){const c=R.congelado_dezembro,nb=v=>{const t=String(v??'').trim();if(t==='')return '';const n=Number(t.replace(/\./g,'').replace(',','.'));if(!(n>=0))throw Error('Sobras congeladas: número inválido ('+t+').');return n};
+    out.congelado_dezembro={ativo:!!c.ativo,origem:c.origem||'',em:c.em||''};for(const k of ['P7','P4','Pintura']){const v=c[k]||{};out.congelado_dezembro[k]={cap_kg:nb(v.cap_kg),livre_kg:nb(v.livre_kg)}}}
    if(st.rejeicao_decisoes){out.rejeicao={};for(const x of L.rej){const c=String(x.chave).trim().replace('-','/');if(!c)continue;if(out.rejeicao[c])throw Error('Pedido/item '+c+' aparece duas vezes na rejeição.');out.rejeicao[c]={decisao:x.decisao,obs:x.obs||'',em:x.em||'',origem:x.origem||'Central'}}}
    return out;
   }
@@ -100,6 +105,9 @@
    +'<h3>NOTAS CANCELADAS NO AUREON</h3><p>Nota cancelada não baixa pedido. Use o formato 29361-1.</p>'
    +'<div data-tab="nf">'+table(['Nota','Observação',''],L.nf.map((x,i)=>[inp('nf',x.nf,'size="10"'),inp('obs',x.obs,'size="50"'),btn('del-nf',i,'Remover')]))
    +'</div><div class="cv-tools">'+btn('add-nf',0,'+ NOTA')+'</div>'
+   +(()=>{const c=R.congelado_dezembro||{},ci=(k,f,ph)=>'<input data-c="'+k+'.'+f+'" size="8" placeholder="'+ph+'" value="'+esc((c[k]||{})[f]??'')+'">';
+     return '<h3>SOBRAS DE DEZEMBRO CONGELADAS (CARGA VS CAPACIDADE)</h3><p>Provisório. Ligado, os totais de dezembro da Carga vs Capacidade mostram estes números em vez do cálculo pela carteira (as semanas continuam calculadas). Capacidade vazia = a calculada. Vale na próxima rodada do robô.</p><div id="rg-cong"><p><label><input type="checkbox" data-c="ativo"'+(c.ativo?' checked':'')+'> Congelar as sobras de dezembro</label> · Origem <input data-c="origem" size="34" value="'+esc(c.origem||'')+'"> '+(c.em?'· desde '+esc(c.em):'')+'</p>'
+      +table(['Linha','Capacidade kg','Livre kg'],['P7','P4','Pintura'].map(k=>[esc(k),ci(k,'cap_kg','calculada'),ci(k,'livre_kg','')]))+'</div>'})()
    +'<h3>PARÂMETROS DO ROBÔ</h3>'
    +table(['Parâmetro','Valor'],Object.keys(NOMES).map(k=>[esc(NOMES[k]),'<input data-param="'+k+'" size="6" value="'+esc(PCT.has(k)?Math.round((R.parametros[k]??0)*1000)/10:R.parametros[k]??'')+'">']))
    +'<div class="cv-tools"><button type="button" id="rg-save">SALVAR REGRAS</button></div>'
