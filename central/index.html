@@ -2,7 +2,8 @@
 <style>*{box-sizing:border-box}body{margin:0;background:#edf2f7;color:#19344f;font:15px 'Segoe UI',Arial}header{display:flex;gap:16px;align-items:center;background:#132f4e;color:white;padding:14px 20px;flex-wrap:wrap}h1{font-size:20px;margin:0}a{color:inherit}button{padding:10px;border:0;border-radius:5px;background:#246b78;color:white;cursor:pointer}#login{max-width:420px;background:white;border-radius:10px;margin:50px auto;padding:25px}label{display:block;margin:15px 0}input{display:block;width:100%;padding:12px;margin-top:6px}#message{padding:14px;margin:0;background:#dcebe9}iframe{display:block;width:100%;height:calc(100vh - 110px);border:0;background:white}[hidden]{display:none!important}</style>
 <header><h1>EXTRUTECH — CENTRAL PCP</h1><a href="../">PCP CORREÇÃO</a><button id="tools-toggle" type="button" aria-expanded="false" aria-controls="header-tools" hidden>FERRAMENTAS ▾</button><div id="header-tools" hidden><button id="connect-robots" hidden title="Liga a ponte dos robôs no computador PCP quando ela não está rodando. Não inicia coleta.">1 · LIGAR ROBÔS</button><button id="run-acesys-db" hidden title="Lê o Acesys direto do banco (só leitura), recalcula e publica. Aureon e SAP ficam com a última coleta (cerca de 1 min)">2 · ATUALIZAR ACESYS (1 MIN)</button><button id="run-sap-aureon" hidden title="Coleta MB51 do SAP e faturamento do Aureon, lê o Acesys pelo banco, recalcula e publica. Deixe SAP e Aureon logados (cerca de 6 min)">3 · ATUALIZAR TUDO (6 MIN)</button><button id="robot-progress" hidden title="Mostra a rodada em andamento e os avisos de término dos robôs">ANDAMENTO E AVISOS</button><button id="edit-panel" hidden>EDITAR PAINEL</button><button id="reload" hidden title="Busca de novo os números publicados">RECARREGAR TELA</button><button id="share" hidden>COPIAR LINK DA DIRETORIA</button><button id="logout" hidden>SAIR</button><details id="tools-reserve" hidden><summary>RESERVA</summary><button id="run-robots" title="Coleta antiga pela tela do AceManager. Use só se a leitura pelo banco falhar.">COLETA ANTIGA PELA TELA (ACEMANAGER)</button><button id="backup" title="Baixa uma cópia da posição online (arquivo .json)">BAIXAR CÓPIA DA POSIÇÃO ONLINE</button><button id="publish" title="Publica manualmente um arquivo de publicação gerado no PC">PUBLICAR ARQUIVO SALVO</button><input id="publication-file" type="file" accept="application/json,.json" hidden></details><button id="tools-close" type="button">RECOLHER FERRAMENTAS ▴</button></div></header>
 <p id="message" role="status">Entre com seu usuário do app. Consulta e gestão online; acesso conforme seu perfil.</p>
-<p id="robot-status" role="status" hidden style="padding:14px;margin:0;background:#fff3d5;white-space:pre-wrap"></p>
+<div id="robot-status" role="status" hidden data-tom="run"><span id="robot-status-text"></span><button id="robot-status-close" type="button" title="Esconder este aviso" aria-label="Esconder aviso dos robôs">×</button></div>
+<style>#robot-status{display:flex;align-items:center;gap:8px;margin:0;padding:4px 10px;font-size:12px;line-height:18px;border-bottom:1px solid #d5dde5;background:#eef1f4;color:#3d4b59}#robot-status[hidden]{display:none!important}#robot-status[data-tom="ok"]{background:#e3f4e8;color:#1d6b3a;border-color:#bfe3cb}#robot-status[data-tom="fail"]{background:#fde8e7;color:#9c2620;border-color:#f3c4c1}#robot-status-text{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#robot-status-close{padding:0 6px;background:transparent;color:inherit;font-size:16px;line-height:18px}</style>
 <dialog id="robot-progress-dialog" aria-labelledby="robot-progress-title" style="width:min(820px,94vw);max-height:85vh;border:0;border-radius:10px;padding:24px;color:#19344f"><h2 id="robot-progress-title">ANDAMENTO DOS ROBÔS</h2><p id="robot-progress-detail" role="status" aria-live="polite" style="white-space:pre-wrap;line-height:1.5">Consultando atualizador…</p><p id="robot-progress-summary" role="status"></p><div id="robot-progress-steps" style="display:grid;gap:6px;margin:16px 0"></div><details><summary>Últimos registros da rodada</summary><pre id="robot-progress-log" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px"></pre></details>
 <div style="display:flex;gap:10px;justify-content:flex-end"><button id="robot-progress-refresh" type="button">ATUALIZAR ANDAMENTO</button><button id="robot-progress-close" type="button">FECHAR</button></div></dialog>
 <form id="login"><h2>ENTRAR</h2><label>USUÁRIO OU E-MAIL<input id="email" autocomplete="username" required></label><label>SENHA<input id="password" type="password" autocomplete="current-password" required></label><button>ACESSAR PAINEL</button></form>
@@ -121,8 +122,17 @@ el('login').onsubmit=async e=>{e.preventDefault();let name=el('email').value.tri
 function setToolsOpen(open){el('header-tools').hidden=!open;el('tools-toggle').setAttribute('aria-expanded',String(open));el('tools-toggle').textContent=open?'RECOLHER FERRAMENTAS ▴':'FERRAMENTAS ▾';}
 el('tools-toggle').onclick=()=>setToolsOpen(el('header-tools').hidden);
 el('tools-close').onclick=()=>{setToolsOpen(false);el('tools-toggle').focus()};
-onAuthStateChanged(auth,async user=>{setToolsOpen(false);el('tools-toggle').hidden=!user;generation++;cloudSnapshot=null;cloudMeta=null;cloudHtml=null;window.centralCloud.context=null;el('panel').hidden=true;el('panel').srcdoc='';el('login').hidden=!!user;el('logout').hidden=!user;el('reload').hidden=!user;el('share').hidden=!user;el('tools-reserve').hidden=user?.uid!==OWNER;el('tools-reserve').open=false;el('run-acesys-db').hidden=user?.uid!==OWNER;el('run-sap-aureon').hidden=user?.uid!==OWNER;el('connect-robots').hidden=user?.uid!==OWNER;el('edit-panel').hidden=user?.uid!==OWNER;el('robot-progress').hidden=user?.uid!==OWNER;el('robot-status').hidden=true;window.centralMenu?.auth(user,user?.uid===OWNER);if(user){await load();vigiarPublicacao();if(user.uid===OWNER){for(const [key,w]of Object.entries(robotWatches)){try{const kind=sessionStorage.getItem('pcp-robot-pending-'+key);if(kind){w.pending=true;w.kind=kind}}catch(e){}}scheduleRobotFeedback(500);}}else{pararVigia?.();pararVigia=null;novaVersao=null;clearTimeout(feedbackTimer);window.robotFeedback.clear();}if(!user)el('message').textContent='Entre com seu usuário pessoal ou de consulta autorizado.';});
+onAuthStateChanged(auth,async user=>{setToolsOpen(false);el('tools-toggle').hidden=!user;generation++;cloudSnapshot=null;cloudMeta=null;cloudHtml=null;window.centralCloud.context=null;el('panel').hidden=true;el('panel').srcdoc='';el('login').hidden=!!user;el('logout').hidden=!user;el('reload').hidden=!user;el('share').hidden=!user;el('tools-reserve').hidden=user?.uid!==OWNER;el('tools-reserve').open=false;el('run-acesys-db').hidden=user?.uid!==OWNER;el('run-sap-aureon').hidden=user?.uid!==OWNER;el('connect-robots').hidden=user?.uid!==OWNER;el('edit-panel').hidden=user?.uid!==OWNER;el('robot-progress').hidden=user?.uid!==OWNER;robotBarHide();window.centralMenu?.auth(user,user?.uid===OWNER);if(user){await load();vigiarPublicacao();if(user.uid===OWNER){for(const [key,w]of Object.entries(robotWatches)){try{const kind=sessionStorage.getItem('pcp-robot-pending-'+key);if(kind){w.pending=true;w.kind=kind}}catch(e){}}scheduleRobotFeedback(500);}}else{pararVigia?.();pararVigia=null;novaVersao=null;clearTimeout(feedbackTimer);window.robotFeedback.clear();}if(!user)el('message').textContent='Entre com seu usuário pessoal ou de consulta autorizado.';});
 let robotTimer=null,feedbackTimer=null;
+// 10/12/2026 (Edvaldo): tarja dos robôs em uma linha pequena; detalhe só em ANDAMENTO E AVISOS; X dispensa; some sozinha quando publicado
+const ROBOT_BAR_DISPENSA='pcp-robot-tarja-dispensada';let robotBarTimer=null;
+function robotBar(texto,tom='run',chave=''){
+ const box=el('robot-status');clearTimeout(robotBarTimer);box.dataset.chave=chave;
+ if(chave){try{if(localStorage.getItem(ROBOT_BAR_DISPENSA)===chave){box.hidden=true;return;}}catch(e){}}
+ box.dataset.tom=tom;el('robot-status-text').textContent=texto;box.title=texto;box.hidden=false;
+}
+function robotBarHide(){clearTimeout(robotBarTimer);el('robot-status').hidden=true;}
+el('robot-status-close').onclick=()=>{const chave=el('robot-status').dataset.chave;if(chave){try{localStorage.setItem(ROBOT_BAR_DISPENSA,chave)}catch(e){}}robotBarHide();};
 const robotWatches={conciliacao:{pending:false,errors:0},fechamento:{pending:false,errors:0}};
 async function robotCall(path,method='GET'){
  if(auth.currentUser?.uid!==OWNER)throw Error('Somente seu acesso pessoal pode iniciar robôs.');
@@ -168,10 +178,18 @@ function renderRobotSteps(s){
  el('robot-progress-log').textContent=s.detalhes||'Nenhum registro detalhado disponível para esta rodada.';
 }
 async function robotProgress(){
- const box=el('robot-status');box.hidden=false;box.textContent='Consultando atualizador…';setRobotProgressDetail(box.textContent);
- try{const s=await robotCall('/status');renderRobotSteps(s);box.textContent='ROBÔS · '+s.etapa+(s.at?' · '+new Date(s.at).toLocaleString('pt-BR'):'')+(s.erro?'\n'+s.erro:'')+(s.online_revision?'\nVersão online '+s.online_revision:'');setRobotProgressDetail(box.textContent+(s.running?'\n\nEM EXECUÇÃO — aguarde a conclusão.':'\n\nSEM COLETA EM EXECUÇÃO.'));ROBOT_BUTTONS.forEach(b=>el(b).disabled=s.running);
- if(s.running){clearTimeout(robotTimer);robotTimer=setTimeout(robotProgress,3000);}else{clearTimeout(robotTimer);if(s.etapa==='PUBLICADO E CONFERIDO')await load();}
- }catch(e){clearTimeout(robotTimer);ROBOT_BUTTONS.forEach(b=>el(b).disabled=false);box.textContent='ATUALIZADOR NÃO CONECTADO. No computador PCP, abra INICIAR_ATUALIZADOR.bat na pasta atualizada. Depois clique ANDAMENTO E AVISOS. Detalhe: '+e.message;setRobotProgressDetail(box.textContent);}
+ const box=el('robot-status');if(!box.hidden)robotBar('Robôs · consultando atualizador…','run');setRobotProgressDetail('Consultando atualizador…');
+ try{const s=await robotCall('/status');renderRobotSteps(s);
+  const quando=s.at?new Date(s.at).toLocaleString('pt-BR'):'',etapa=String(s.etapa||'SEM ETAPA'),publicado=etapa==='PUBLICADO E CONFERIDO';
+  const falha=!s.running&&!publicado&&(/FALHA|ERRO/i.test(etapa)||!!s.erro);
+  setRobotProgressDetail('ROBÔS · '+etapa+(quando?' · '+quando:'')+(s.erro?'\n'+s.erro:'')+(s.online_revision?'\nVersão online '+s.online_revision:'')+(s.running?'\n\nEM EXECUÇÃO — aguarde a conclusão.':'\n\nSEM COLETA EM EXECUÇÃO.'));
+  ROBOT_BUTTONS.forEach(b=>el(b).disabled=s.running);
+  // rodada anterior à publicação online atual não vira tarja (já foi superada)
+  const superada=!s.running&&!publicado&&s.at&&cloudMeta?.publicadoEm&&new Date(s.at)<new Date(cloudMeta.publicadoEm);
+  if(superada)robotBarHide();
+  else robotBar('Robôs · '+(s.running?'EM EXECUÇÃO · ':'')+etapa+(quando?' · '+quando:''),s.running?'run':publicado?'ok':falha?'fail':'run',etapa+'|'+(s.at||''));
+ if(s.running){clearTimeout(robotTimer);robotTimer=setTimeout(robotProgress,3000);}else{clearTimeout(robotTimer);robotTimer=null;if(publicado){await load();if(!el('robot-status').hidden){clearTimeout(robotBarTimer);robotBarTimer=setTimeout(robotBarHide,8000);}}}
+ }catch(e){clearTimeout(robotTimer);robotTimer=null;ROBOT_BUTTONS.forEach(b=>el(b).disabled=false);robotBar('Robôs · ATUALIZADOR NÃO CONECTADO · detalhes em ANDAMENTO E AVISOS','fail');setRobotProgressDetail('ATUALIZADOR NÃO CONECTADO. No computador PCP, abra INICIAR_ATUALIZADOR.bat na pasta atualizada. Depois clique ANDAMENTO E AVISOS. Detalhe: '+e.message);}
 }
 let startingRobots=false;
 async function confirmRobotPassword(title='Iniciar atualização',description='Confirme sua senha de entrada para iniciar os robôs. Deixe o computador livre durante a coleta.'){
@@ -203,9 +221,9 @@ el('run-robots').onclick=async()=>{
  if(startingRobots)return;startingRobots=true;ROBOT_BUTTONS.forEach(b=>el(b).disabled=true);
  try{
   if(!await confirmRobotPassword('Coleta antiga pela tela (reserva)','Usa o AceManager pela tela, como antes da leitura pelo banco. Use só se o 2 ou o 3 falharem. Deixe o computador livre durante a coleta. Confirme sua senha.'))return;
-  el('robot-status').hidden=false;el('robot-status').textContent='INICIANDO COLETA ANTIGA PELA TELA…';
+  robotBar('Robôs · INICIANDO COLETA ANTIGA PELA TELA…','run');
   await robotCall('/run','POST');watchStarted('conciliacao','coleta');await robotProgress();
- }catch(e){el('robot-status').hidden=false;el('robot-status').textContent='NÃO INICIADO: '+e.message;}
+ }catch(e){robotBar('Robôs · NÃO INICIADO · detalhes em ANDAMENTO E AVISOS','fail');setRobotProgressDetail('NÃO INICIADO: '+e.message);}
  finally{startingRobots=false;if(!robotTimer)ROBOT_BUTTONS.forEach(b=>el(b).disabled=false);}
 };
 // 09/12/2026 (Edvaldo): botão 02B (só Aureon) removido; o 3 · ATUALIZAR TUDO já coleta o Aureon
@@ -214,9 +232,9 @@ function botaoRobo(id,path,kind,titulo,texto,iniciando){el(id).onclick=async()=>
  if(startingRobots)return;startingRobots=true;ROBOT_BUTTONS.forEach(b=>el(b).disabled=true);
  try{
   if(!await confirmRobotPassword(titulo,texto))return;
-  el('robot-status').hidden=false;el('robot-status').textContent=iniciando;
+  robotBar('Robôs · '+iniciando,'run');
   await robotCall(path,'POST');watchStarted('conciliacao',kind);await robotProgress();
- }catch(e){el('robot-status').hidden=false;el('robot-status').textContent='NÃO INICIADO: '+(/404|Not Found/i.test(e.message)?'o atualizador deste computador ainda não tem este botão (reinicie o INICIAR_ATUALIZADOR.bat). ':'')+e.message;}
+ }catch(e){robotBar('Robôs · NÃO INICIADO · detalhes em ANDAMENTO E AVISOS','fail');setRobotProgressDetail('NÃO INICIADO: '+(/404|Not Found/i.test(e.message)?'o atualizador deste computador ainda não tem este botão (reinicie o INICIAR_ATUALIZADOR.bat). ':'')+e.message;}
  finally{startingRobots=false;if(!robotTimer)ROBOT_BUTTONS.forEach(b=>el(b).disabled=false);}
 };}
 botaoRobo('run-acesys-db','/run-leitura-acesys','leitura_acesys','Atualizar leitura do Acesys','Lê o Acesys direto do banco (somente leitura), recalcula os painéis e publica. Aureon e SAP ficam com a última coleta. Leva cerca de 1 minuto e não usa a tela do computador. Confirme sua senha.','INICIANDO LEITURA DO ACESYS PELO BANCO…');
@@ -254,15 +272,16 @@ async function checkRobotConnections(){
 }
 el('connect-robots').onclick=async()=>{
  if(auth.currentUser?.uid!==OWNER)return;
- const button=el('connect-robots'),box=el('robot-status');button.disabled=true;box.hidden=false;box.textContent='Conferindo conexão dos robôs…';
+ const button=el('connect-robots');button.disabled=true;robotBar('Robôs · conferindo conexão…','run');
  try{
   let checks=await checkRobotConnections();
   if(!checks.every(x=>x.ready)){
    const link=document.createElement('a');link.href='extrutech-pcp://conectar/';document.body.append(link);link.click();link.remove();
-   box.textContent='Ligando os controles. Se o navegador perguntar, escolha Abrir. Nenhuma coleta será iniciada.';
+   robotBar('Robôs · ligando os controles (se o navegador perguntar, escolha Abrir) · nenhuma coleta iniciada','run');
    for(let attempt=0;attempt<12;attempt++){await new Promise(resolve=>setTimeout(resolve,1500));checks=await checkRobotConnections();if(checks.every(x=>x.ready))break;}
   }
-  box.textContent=checks.every(x=>x.ready)?'ROBÔS LIGADOS. Conciliação e fechamento disponíveis. Escolha a operação e confirme sua senha para executar.':'Robôs ainda não ligados: '+checks.filter(x=>!x.ready).map(x=>x.name).join(', ')+'. Na primeira utilização, execute INSTALAR_BOTAO_01.bat da pasta pcp_protegido uma única vez. Depois clique novamente em 1 · LIGAR ROBÔS.';
+  if(checks.every(x=>x.ready)){robotBar('Robôs · LIGADOS · conciliação e fechamento disponíveis','ok');clearTimeout(robotBarTimer);robotBarTimer=setTimeout(robotBarHide,8000);}
+  else{const faltam=checks.filter(x=>!x.ready).map(x=>x.name).join(', ');robotBar('Robôs · NÃO LIGADOS: '+faltam+' · na 1ª vez rode INSTALAR_BOTAO_01.bat (pcp_protegido) e clique 1 · LIGAR ROBÔS','fail');setRobotProgressDetail('Robôs ainda não ligados: '+faltam+'. Na primeira utilização, execute INSTALAR_BOTAO_01.bat da pasta pcp_protegido uma única vez. Depois clique novamente em 1 · LIGAR ROBÔS.');}
  }finally{button.disabled=false;}
 };
 function setRobotProgressDetail(text){el('robot-progress-detail').textContent=text;}
