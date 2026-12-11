@@ -75,7 +75,7 @@
 
  /* Cálculo puro da projeção. cfg: {meta_kg, ultimo_dia, ultimo_producao, descontar_devolucoes, incluir_liberacao} */
  function projetar(d,cfg,hoje){
-  hoje=hoje||dayNow();cfg={...PADRAO,incluir_liberacao:true,descontar_devolucoes:false,...(cfg||{})};
+  hoje=hoje||dayNow();cfg={...PADRAO,incluir_liberacao:true,descontar_devolucoes:false,respeitar_retirados:false,...(cfg||{})};
   const mes=hoje.slice(0,7),ultimo=String(cfg.ultimo_dia||PADRAO.ultimo_dia).slice(0,10)>=hoje?String(cfg.ultimo_dia).slice(0,10):fimMes(hoje);
   const ultProd=String(cfg.ultimo_producao||PADRAO.ultimo_producao).slice(0,10);
   const G=grupos(),avisos=[];
@@ -102,7 +102,8 @@
   let diaPos=isoAdd(ultProd,1);while(wday(diaPos)===0||wday(diaPos)===6)diaPos=isoAdd(diaPos,1); // 1º dia útil de faturamento depois de 16/12
   const itens=[],fora=[];
   const entra=(o,tipo)=>{
-   if(retirado(o.cliente)){fora.push({...o,tipo,motivo:'RETIRADO DA PRÉVIA'});return}
+   // 11/12/2026: clientes da lista "retirados" da Prévia só saem da projeção se o Edvaldo marcar (regra dele: entra tudo menos estoque sem cliente)
+   const ret0=retirado(o.cliente);if(ret0&&cfg.respeitar_retirados){fora.push({...o,tipo,motivo:'RETIRADO DA PRÉVIA'});return}if(ret0)o={...o,retirado:true};
    let dt=o.faturaEm,motivo='';
    if(!dt||o.regra==='AGUARDA 100%'){fora.push({...o,tipo,motivo:o.regra==='AGUARDA 100%'?'AGUARDA FECHAR 100% DO PEDIDO':'SEM DATA NA PRÉVIA'});return}
    if(dt>ultimo){
@@ -143,6 +144,7 @@
    descontaDev:!!cfg.descontar_devolucoes,devolucoesKg:devol.reduce((s,n)=>s+num(n.kg),0),cancelamentosKg:cancel.reduce((s,n)=>s+num(n.kg),0),devolucoes:devol,cancelamentos:cancel,
    ultimaNF,exportado:m.exportado_em||'',dias,itens,fora,foraKg:fora.reduce((s,x)=>s+x.kg,0),naoProgramadoKg:naoProg,
    clientes:G.lista.filter(g=>Math.abs(g.fat)+g.pronto+g.produzir+g.fora>0.5).map(g=>({cliente:g.nome,fat:g.fat,pronto:g.pronto,produzir:g.produzir,total:g.fat+g.pronto+g.produzir,fora:g.fora,dev:g.dev})).sort((a,b)=>b.total-a.total),
+   retirados:ret,retiradosKg:itens.filter(x=>x.retirado).reduce((s,x)=>s+x.kg,0),respeitaRet:!!cfg.respeitar_retirados,
    cvc,avisos,linhasProg:pv.linhasProg,autoKg:pv.auto.kg,autoFonte:pv.auto.fonte,notas:notas.length};
  }
 
@@ -152,8 +154,8 @@
   if(!Number.isFinite(meta)||meta<=0||meta>5e6)throw Error('Meta inválida: informe em toneladas, maior que zero.');
   const t=new Date(ult+'T12:00:00Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(ult)||Number.isNaN(+t)||t.toISOString().slice(0,10)!==ult)throw Error('Último dia de faturamento inválido.');
   const ant=next._gestao.projecaoMes||{};
-  next._gestao.projecaoMes={meta_kg:Math.round(meta),ultimo_dia:ult,ultimo_producao:ant.ultimo_producao||PADRAO.ultimo_producao,descontar_devolucoes:body.descontar_devolucoes===true,incluir_liberacao:body.incluir_liberacao!==false,em:new Date().toISOString()};
-  return 'Projeção do mês: meta '+Math.round(meta/1000)+' t · fatura até '+ult.slice(8,10)+'/'+ult.slice(5,7)+(body.descontar_devolucoes===true?' · desconta devoluções':'')+(body.incluir_liberacao===false?' · sem aguardando liberação':'');
+  next._gestao.projecaoMes={meta_kg:Math.round(meta),ultimo_dia:ult,ultimo_producao:ant.ultimo_producao||PADRAO.ultimo_producao,descontar_devolucoes:body.descontar_devolucoes===true,respeitar_retirados:body.respeitar_retirados===true,incluir_liberacao:body.incluir_liberacao!==false,em:new Date().toISOString()};
+  return 'Projeção do mês: meta '+Math.round(meta/1000)+' t · fatura até '+ult.slice(8,10)+'/'+ult.slice(5,7)+(body.descontar_devolucoes===true?' · desconta devoluções':'')+(body.incluir_liberacao===false?' · sem aguardando liberação':'')+(body.respeitar_retirados===true?' · sem os clientes retirados da Prévia':'');
  }
 
  /* ---------- tela ---------- */
@@ -204,7 +206,7 @@
    +cs.map((x,i)=>'<tr'+(i>=25?' class="pj-mais" hidden':'')+'><td>'+esc(x.cliente)+'</td><td class="n">'+(Math.abs(x.fat)>0.5?k(x.fat):'')+'</td><td class="n">'+(x.pronto>0.5?k(x.pronto):'')+'</td><td class="n">'+(x.produzir>0.5?k(x.produzir):'')+'</td><td class="n"><b>'+k(x.total)+'</b></td><td class="n">'+(x.fora>0.5?k(x.fora):'')+'</td></tr>').join('')
    +(cs.length>25?'<tr><td colspan="6"><button type="button" id="pj-mais" style="font:inherit;font-size:12px;border:1px solid #B8C4D3;background:#fff;border-radius:4px;padding:3px 10px;cursor:pointer">MOSTRAR OS OUTROS '+(cs.length-25)+' CLIENTES</button></td></tr>':'')+'</tbody><tfoot><tr><td>TOTAL</td><td class="n">'+k(sm('fat'))+'</td><td class="n">'+k(sm('pronto'))+'</td><td class="n">'+k(sm('produzir'))+'</td><td class="n">'+k(sm('total'))+'</td><td class="n">'+k(sm('fora'))+'</td></tr></tfoot></table></div></div>';
   // o que fica para depois e itens da projeção
-  const linhaIt=x=>'<tr><td>'+esc(x.cliente)+'</td><td>'+esc(x.pedido)+'</td><td>'+esc(x.origem)+'</td><td>'+esc(x.data?wd(x.data):x.motivo||'')+(x.ajuste?' <span class="pill">'+esc(x.ajuste)+'</span>':'')+(x.abatidoNF?' <span class="pill">NF de hoje −'+k(x.abatidoNF)+' kg</span>':'')+'</td><td class="n">'+k(x.kg)+'</td></tr>';
+  const linhaIt=x=>'<tr><td>'+esc(x.cliente)+'</td><td>'+esc(x.pedido)+'</td><td>'+esc(x.origem)+'</td><td>'+esc(x.data?wd(x.data):x.motivo||'')+(x.ajuste?' <span class="pill">'+esc(x.ajuste)+'</span>':'')+(x.retirado?' <span class="pill">RETIRADO DA PRÉVIA</span>':'')+(x.abatidoNF?' <span class="pill">NF de hoje −'+k(x.abatidoNF)+' kg</span>':'')+'</td><td class="n">'+k(x.kg)+'</td></tr>';
   const ord=(a,b)=>(a.data||'').localeCompare(b.data||'')||b.kg-a.kg;
   h+='<details class="box"><summary>O QUE ENTRA NA PROJEÇÃO ('+p.itens.filter(x=>x.kg>=0.5).length+' linhas)</summary><div class="tw"><table><thead><tr><th>Cliente</th><th>Pedido</th><th>Origem</th><th>Fatura</th><th class="n">kg</th></tr></thead><tbody>'+p.itens.filter(x=>x.kg>=0.5).sort(ord).map(linhaIt).join('')+'</tbody></table></div></details>';
   h+='<details class="box"><summary>FICA PARA DEPOIS DE '+esc(br(p.ultimo))+' · '+t(p.foraKg)+'</summary><p class="note">Material já produzido ou programado que, pelas regras da prévia (pedido 100%, cliente junto, data manual, fila da pintura), não fatura até o último dia.</p><div class="tw"><table><thead><tr><th>Cliente</th><th>Pedido</th><th>Origem</th><th>Motivo</th><th class="n">kg</th></tr></thead><tbody>'+p.fora.sort((a,b)=>b.kg-a.kg).map(x=>linhaIt({...x,data:null})).join('')+'</tbody></table></div></details>';
@@ -212,12 +214,12 @@
   const cv=p.cvc,cvt=cv?['P7','P4','Pintura'].filter(x=>cv[x]).map(x=>x+': cabe '+t(cv[x].cabe)+' de '+t(cv[x].carga)+(num(cv[x].nao_cabe)>0.5?' (não cabe '+t(cv[x].nao_cabe)+')':'')).join(' · '):'';
   h+='<details class="box"><summary>COMO A PROJEÇÃO É CALCULADA</summary><div class="note"><p><b>Já faturado</b>: NFs do Aureon de '+esc(nomeMes.toLowerCase())+' ('+p.notas+' linhas). Cancelamento/reemissão (linha negativa com número da nossa sequência) desconta '+k(-p.cancelamentosKg)+' kg. '
    +'Devoluções de cliente ('+p.devolucoes.length+' NF, '+k(-p.devolucoesKg)+' kg) '+(p.descontaDev?'<b>estão descontadas</b>.':'<b>não estão descontadas</b>.')+' NFs marcadas para ignorar no Materiais faturados ficam fora.</p>'
-   +'<p><b>Pronto para faturar</b>: quadros da Visão Geral publicada, já com as edições do site: FATURAMENTO PREVISTO, EMBALADO EM ESTOQUE, FILA DE EMBALAGEM e FILA DE PINTURA'+(p.incluirLib?', mais AGUARDANDO LIBERAÇÃO COMERCIAL ('+t(p.libKg)+', lançado no último dia porque depende do comercial)':' (AGUARDANDO LIBERAÇÃO COMERCIAL '+t(p.libKg)+' fora, por escolha)')+'. ESTOQUE SEM CLIENTE ('+t(p.semCli)+') não entra. Cada material só aparece uma vez. A data de cada um é a da PRÉVIA DE FATURAMENTO (pintura pela FILA DA PINTURA, cliente junto, pedido 100%, datas manuais).</p>'
+   +'<p><b>Pronto para faturar</b>: quadros da Visão Geral publicada, já com as edições do site: FATURAMENTO PREVISTO, EMBALADO EM ESTOQUE, FILA DE EMBALAGEM e FILA DE PINTURA'+(p.incluirLib?', mais AGUARDANDO LIBERAÇÃO COMERCIAL ('+t(p.libKg)+', lançado no último dia porque depende do comercial)':' (AGUARDANDO LIBERAÇÃO COMERCIAL '+t(p.libKg)+' fora, por escolha)')+'. ESTOQUE SEM CLIENTE ('+t(p.semCli)+') não entra. Clientes que estão na lista RETIRADOS da Prévia de faturamento ('+esc((p.retirados||[]).join(', ')||'nenhum')+') '+(p.respeitaRet?'<b>estão fora</b> da projeção.':'<b>entram</b> ('+t(p.retiradosKg)+'), porque a regra é contar tudo menos estoque sem cliente; marque a caixa abaixo para tirá-los.')+' Cada material só aparece uma vez. A data de cada um é a da PRÉVIA DE FATURAMENTO (pintura pela FILA DA PINTURA, cliente junto, pedido 100%, datas manuais).</p>'
    +'<p><b>Ainda a produzir</b>: carteira de DEZEMBRO da Carga vs Capacidade (mesma da aba Ferramentas por prensa, já sem o que vai para janeiro). O que está lançado na MONTAR PROGRAMAÇÃO ('+p.linhasProg+' linhas) vale como está; o resto da carteira de dezembro ('+t(p.autoKg)+') entra nos dias com capacidade até '+esc(br(p.ultProd))+', na ordem de entrega do PCP. A prévia decide o dia de faturar (pintura, pedido 100%, cliente junto) até '+esc(br(p.ultimo))+'. O que fica pronto até '+esc(br(p.ultProd))+' e a prévia jogaria para depois do recesso fatura em '+esc(wd(p.diaPos))+'. '+(p.naoProgramadoKg>0.5?'Outros <b>'+t(p.naoProgramadoKg)+'</b> de pedidos com entrega até '+esc(br(p.ultimo))+' ficaram para janeiro na Carga vs Capacidade (pintura sem espaço até '+esc(br(p.ultProd))+' ou limite de dezembro por cliente) e não entram.':'')+'</p>'
    +(cvt?'<p><b>Conferência com a Carga vs Capacidade</b> (kg/h real e turnos a rodar até '+esc(br(p.ultProd))+'): '+esc(cvt)+'.</p>':'')+'</div></details>';
   // configuração
   if(owner){
-   h+='<div class="box"><h3>META E PARÂMETROS</h3><form class="cfg" id="pj-cfg"><label>Meta do mês (t)<input type="number" name="meta" min="1" step="0.1" value="'+(p.meta/1000)+'" required></label><label>Fatura até<input type="date" name="ultimo" value="'+esc(p.ultimo)+'" required></label><label class="ck"><input type="checkbox" name="lib"'+(p.incluirLib?' checked':'')+'>Contar AGUARDANDO LIBERAÇÃO COMERCIAL</label><label class="ck"><input type="checkbox" name="dev"'+(p.descontaDev?' checked':'')+'>Descontar devoluções</label><button>SALVAR E PUBLICAR</button></form><p class="note">Vale para todos que consultam a Central. Não altera NF, carteira nem programação.</p></div>';
+   h+='<div class="box"><h3>META E PARÂMETROS</h3><form class="cfg" id="pj-cfg"><label>Meta do mês (t)<input type="number" name="meta" min="1" step="0.1" value="'+(p.meta/1000)+'" required></label><label>Fatura até<input type="date" name="ultimo" value="'+esc(p.ultimo)+'" required></label><label class="ck"><input type="checkbox" name="lib"'+(p.incluirLib?' checked':'')+'>Contar AGUARDANDO LIBERAÇÃO COMERCIAL</label><label class="ck"><input type="checkbox" name="ret"'+(p.respeitaRet?' checked':'')+'>Tirar os clientes retirados da Prévia</label><label class="ck"><input type="checkbox" name="dev"'+(p.descontaDev?' checked':'')+'>Descontar devoluções</label><button>SALVAR E PUBLICAR</button></form><p class="note">Vale para todos que consultam a Central. Não altera NF, carteira nem programação.</p></div>';
   }else h+='<p class="note">Meta e parâmetros são definidos pelo Edvaldo.</p>';
   h+='<div class="tip" id="pj-tip"></div></div>';
   host.insertAdjacentHTML('beforeend',h);
@@ -229,7 +231,7 @@
   host.querySelector('#pj-mais')?.addEventListener('click',e=>{host.querySelectorAll('.pj-mais').forEach(r=>r.hidden=false);e.target.closest('tr').remove()});
   const f=host.querySelector('#pj-cfg');
   if(f)f.onsubmit=e=>{e.preventDefault();const meta=Number(String(f.elements.meta.value).replace(',','.'))*1000;
-   save({action:'projecao_mes',meta_kg:meta,ultimo_dia:f.elements.ultimo.value,incluir_liberacao:f.elements.lib.checked,descontar_devolucoes:f.elements.dev.checked,obs:'ajuste na tela Projeção do mês'})};
+   save({action:'projecao_mes',meta_kg:meta,ultimo_dia:f.elements.ultimo.value,incluir_liberacao:f.elements.lib.checked,respeitar_retirados:f.elements.ret.checked,descontar_devolucoes:f.elements.dev.checked,obs:'ajuste na tela Projeção do mês'})};
  }
 
  /* Barras por dia (faturado no passado; pronto + a produzir no futuro) + linha do acumulado + linha da meta. Um eixo só (kg). */
