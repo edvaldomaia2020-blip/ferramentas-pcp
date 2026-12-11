@@ -5,7 +5,8 @@
      Linha negativa com número de outra sequência = devolução do cliente: aparece à parte e só desconta se marcado.
    - PRONTO PARA FATURAR: filas da Visão Geral publicada (FATURAMENTO PREVISTO, EMBALADO, FILA DE EMBALAGEM, FILA DE PINTURA,
      já com as edições do site) e AGUARDANDO LIBERAÇÃO COMERCIAL. ESTOQUE SEM CLIENTE não entra.
-   - AINDA A PRODUZIR: linhas da MONTAR PROGRAMAÇÃO (_gestao.previa) que a prévia de faturamento faz faturar até o último dia.
+   - AINDA A PRODUZIR: carteira de DEZEMBRO da Carga vs Capacidade (capacidade.ferramentas_mes.dez, já sem janeiro): linhas da MONTAR
+     PROGRAMAÇÃO valem como estão e o resto entra nos dias com capacidade até 16/12; a prévia diz até quando fatura.
    As datas de faturamento são as da PRÉVIA DE FATURAMENTO (mesmo motor e mesma fila da pintura). A fábrica produz até 16/12;
    o que fica pronto até 16/12 e a prévia joga para depois do recesso fatura no 1º dia útil depois de 16/12 (até o último dia).
    Meta e último dia ficam em _gestao.projecaoMes (só o Edvaldo grava). */
@@ -36,12 +37,40 @@
   const D=structuredClone(d._gestao?.previa||{});
   D.programacao??=[];D.retirados??=[];D.pinturaManual??={};D.pinturaRemovidas??=[];D.pinturaOrdem??=[];D.agrupados??=P.AGRUPADOS_PADRAO.slice();D.prioridadePintura??=[];D.foraCarteira??={};D.prioridadeFila??={};D.faturarEmFila??={};
   const ini=D.inicio&&D.inicio>hoje?D.inicio:hoje;
-  const manual={...D,inicio:ini,programacao:D.programacao.filter(x=>x.dia>=ini),programacaoAnterior:D.programacao.filter(x=>x.dia<ini)};
+  const progSite=D.programacao.filter(x=>x.dia>=ini);
+  // 11/12/2026 (Edvaldo: "por que não entrou o ainda a produzir de dezembro?"): a carteira de DEZEMBRO da Carga vs Capacidade
+  // (a mesma da aba Ferramentas por prensa, já sem o que vai para janeiro) entra inteira; o que a Montar programação ainda não tem
+  // vira linha de produção automática nos dias com capacidade até 16/12, na ordem de entrega do PCP.
+  const auto=programacaoCvC(d,ini,progSite);
+  const manual={...D,inicio:ini,programacao:[...progSite,...auto.linhas],programacaoAnterior:D.programacao.filter(x=>x.dia<ini)};
   const input=P.daPublicacao(d,manual);let r=P.calcular(input),avisoPint=null;
   if(root.pinturaFila){try{const pf=root.pinturaFila.montar(d,input,r,manual);input.pintura={fim:pf.fim,porDia:pf.porDia};
    const tf=pf.tirar||{fila:{},embalagem:{}};input.filas=input.filas.map(f=>{const t=f.fila==='PINTURA'?tf.fila[f.cliente]:f.fila==='EMBALAGEM'&&f.pintado?tf.embalagem[f.cliente]:0;return t?{...f,kg:f.kg-t}:f}).filter(f=>f.kg>=1);
    r=P.calcular(input)}catch(e){avisoPint=e.message}}
-  return {input,r,manual,avisoPint,linhasProg:manual.programacao.length};
+  return {input,r,manual,avisoPint,linhasProg:progSite.length,nSite:progSite.length,auto};
+ }
+
+ /* Linhas automáticas a partir da carteira de dezembro publicada (capacidade.ferramentas_mes.dez = carga até 16/12 da Carga vs Capacidade).
+    Por pedido e prensa: kg de dezembro − kg já lançado na Montar programação de hoje em diante. Distribui pela capacidade do dia
+    (cap_data da CvC, menos o que a Montar programação já usa no dia), na ordem de entrega do PCP. */
+ function programacaoCvC(d,ini,progSite){
+  const cap=d.resumo_diario?.capacidade,dez=cap?.ferramentas_mes?.dez,cd=cap?.cap_data||{};
+  if(!dez)return {linhas:[],kg:0,semCap:0,fonte:null};
+  const site=new Map();for(const x of progSite){const k=String(x.pedido).trim(),o=site.get(k)||{P7:0,P4:0};o.P7+=num(x.p7);o.P4+=num(x.p4);site.set(k,o)}
+  const usadoDia={P7:{},P4:{}};for(const x of progSite){const dt=String(x.dia);usadoDia.P7[dt]=(usadoDia.P7[dt]||0)+num(x.p7);usadoDia.P4[dt]=(usadoDia.P4[dt]||0)+num(x.p4)}
+  const linhas=[];let kg=0,semCap=0;
+  for(const pr of ['P7','P4']){
+   const ped=new Map();
+   for(const it of dez[pr]?.itens||[])for(const l of it.lista||[]){const k=String(l.pedido).trim();const o=ped.get(k)||{pedido:k,kg:0,ent:'9'};o.kg+=num(l.kg);const e=String(l.entrega_pcp||l.entrega||'9');if(e<o.ent)o.ent=e;ped.set(k,o)}
+   const fila=[...ped.values()].map(o=>({...o,falta:o.kg-(site.get(o.pedido)?.[pr]||0)})).filter(o=>o.falta>=1).sort((a,b)=>a.ent<b.ent?-1:a.ent>b.ent?1:a.pedido.localeCompare(b.pedido));
+   const dias=Object.keys(cd[pr]||{}).filter(dt=>dt>=ini&&num(cd[pr][dt])>0).sort();
+   let i=0,livre=dias.length?num(cd[pr][dias[0]])-num(usadoDia[pr][dias[0]]):0;
+   for(const o of fila){let f=o.falta;
+    while(f>=1&&i<dias.length){if(livre<1){i++;if(i<dias.length)livre=num(cd[pr][dias[i]])-num(usadoDia[pr][dias[i]]);continue}
+     const q=Math.min(f,livre);linhas.push({dia:dias[i],pedido:o.pedido,p7:pr==='P7'?q:0,p4:pr==='P4'?q:0,auto:true});f-=q;livre-=q;kg+=q}
+    if(f>=1)semCap+=f}
+  }
+  return {linhas,kg,semCap,fonte:'Carga vs Capacidade · carteira de dezembro ('+String(dez.carteira_em||cap?.inicio||'').replace('T',' ').slice(0,16)+')'};
  }
 
  /* Cálculo puro da projeção. cfg: {meta_kg, ultimo_dia, ultimo_producao, descontar_devolucoes, incluir_liberacao} */
@@ -83,7 +112,7 @@
    itens.push({...o,tipo,data:dt<hoje?hoje:dt,ajuste:motivo});
   };
   for(const f of r.filas)entra({cliente:f.cliente,pedido:f.pedido||'',kg:f.kg,origem:FILAS_PRONTO[f.fila]||f.fila,faturaEm:f.faturaEm,regra:f.regra,manual:!!f.faturarEm},'pronto');
-  for(const l of r.linhas)if(l.total>0)entra({cliente:l.cliente,pedido:l.pedido,kg:l.total,origem:'PROGRAMAÇÃO '+l.data.slice(8,10)+'/'+l.data.slice(5,7),faturaEm:l.faturaEm,regra:l.regra,manual:!!l.faturarEm,pintado:l.pintadoKg},'produzir');
+  for(const l of r.linhas)if(l.total>0)entra({cliente:l.cliente,pedido:l.pedido,kg:l.total,origem:(l.ordem>=pv.nSite?'CARTEIRA DEZ. (CvC) ':'PROGRAMAÇÃO ')+l.data.slice(8,10)+'/'+l.data.slice(5,7),faturaEm:l.faturaEm,regra:l.regra,manual:!!l.faturarEm,pintado:l.pintadoKg},'produzir');
   // NF de hoje já lançada abate o pronto de hoje do mesmo cliente
   for(const [g,kg]of nfHoje){let resto=kg;for(const it of itens)if(resto>0&&it.data===hoje&&it.tipo==='pronto'&&G.get(it.cliente)===g){const t=Math.min(resto,it.kg);it.kg-=t;resto-=t;it.abatidoNF=(it.abatidoNF||0)+t}}
   // AGUARDANDO LIBERAÇÃO COMERCIAL: já produzido, depende do comercial (entra no último dia se marcado)
@@ -103,7 +132,8 @@
    acc+=real+pr+pd;dias.push({data:dt,real,pronto:pr,produzir:pd,acumulado:acc,passado:dt<hoje,hoje:dt===hoje});
   }
   const total=faturadoKg+prontoKg+produzirKg,meta=num(cfg.meta_kg);
-  if(!pv.linhasProg)avisos.push('A MONTAR PROGRAMAÇÃO não tem linhas de hoje em diante: AINDA A PRODUZIR fica zerado até a programação ser lançada.');
+  if(!pv.auto.fonte&&!pv.linhasProg)avisos.push('A publicação não traz a carteira de dezembro da Carga vs Capacidade e a MONTAR PROGRAMAÇÃO não tem linhas de hoje em diante: AINDA A PRODUZIR fica zerado.');
+  if(pv.auto.semCap>=1)avisos.push(Math.round(pv.auto.semCap).toLocaleString('pt-BR')+' kg da carteira de dezembro não couberam nos dias com capacidade até '+ultProd.slice(8,10)+'/'+ultProd.slice(5,7)+' (Montar programação já ocupa a capacidade).');
   if(pv.avisoPint)avisos.push('Fila da pintura: '+pv.avisoPint);
   if(ultimaNF&&ultimaNF<isoAdd(hoje,-1))avisos.push('As NFs do Aureon na base vão só até '+ultimaNF.slice(8,10)+'/'+ultimaNF.slice(5,7)+' (exportação de '+String(m.exportado_em||'').replace('T',' ').slice(0,16)+'). Dias sem NF aparecem zerados até a próxima coleta.');
   // carteira com entrega até o último dia que não está programada (não entra na projeção)
@@ -113,7 +143,7 @@
    descontaDev:!!cfg.descontar_devolucoes,devolucoesKg:devol.reduce((s,n)=>s+num(n.kg),0),cancelamentosKg:cancel.reduce((s,n)=>s+num(n.kg),0),devolucoes:devol,cancelamentos:cancel,
    ultimaNF,exportado:m.exportado_em||'',dias,itens,fora,foraKg:fora.reduce((s,x)=>s+x.kg,0),naoProgramadoKg:naoProg,
    clientes:G.lista.filter(g=>Math.abs(g.fat)+g.pronto+g.produzir+g.fora>0.5).map(g=>({cliente:g.nome,fat:g.fat,pronto:g.pronto,produzir:g.produzir,total:g.fat+g.pronto+g.produzir,fora:g.fora,dev:g.dev})).sort((a,b)=>b.total-a.total),
-   cvc,avisos,linhasProg:pv.linhasProg,notas:notas.length};
+   cvc,avisos,linhasProg:pv.linhasProg,autoKg:pv.auto.kg,autoFonte:pv.auto.fonte,notas:notas.length};
  }
 
  /* Validação e gravação (chamada por centralViews.action). */
@@ -156,7 +186,7 @@
   const atinge=p.total>=p.meta;
   h+='<div class="kp"><div class="k" style="--c:var(--fat)"><span>JÁ FATURADO NO MÊS</span><b>'+t(p.faturadoKg)+'</b><small>'+k(p.faturadoKg)+' kg · '+pct(p.faturadoKg)+' da meta</small></div>'
    +'<div class="k" style="--c:var(--pro)"><span>PRONTO PARA FATURAR</span><b>'+t(p.prontoKg)+'</b><small>'+k(p.prontoKg)+' kg · filas da Visão Geral'+(p.incluirLib&&p.libKg?' + liberação comercial':'')+'</small></div>'
-   +'<div class="k" style="--c:var(--prd)"><span>AINDA A PRODUZIR E FATURAR</span><b>'+t(p.produzirKg)+'</b><small>'+k(p.produzirKg)+' kg · programação até '+esc(br(p.ultProd))+'</small></div>'
+   +'<div class="k" style="--c:var(--prd)"><span>AINDA A PRODUZIR E FATURAR</span><b>'+t(p.produzirKg)+'</b><small>'+k(p.produzirKg)+' kg · carteira de dezembro até '+esc(br(p.ultProd))+'</small></div>'
    +'<div class="k tot"><span>PROJEÇÃO DO MÊS</span><b>'+t(p.total)+'</b><small>'+k(p.total)+' kg · '+pct(p.total)+' da meta</small></div>'
    +'<div class="k meta '+(atinge?'ok':'bad')+'"><span>META '+t(p.meta)+' · '+(atinge?'EXCEDE':'FALTA')+'</span><b>'+(atinge?'+':'−')+t(Math.abs(p.falta))+'</b><small>'+(atinge?'✔ projeção acima da meta':'✕ projeção abaixo da meta')+'</small></div></div>';
   // barra empilhada × meta
@@ -183,7 +213,7 @@
   h+='<details class="box"><summary>COMO A PROJEÇÃO É CALCULADA</summary><div class="note"><p><b>Já faturado</b>: NFs do Aureon de '+esc(nomeMes.toLowerCase())+' ('+p.notas+' linhas). Cancelamento/reemissão (linha negativa com número da nossa sequência) desconta '+k(-p.cancelamentosKg)+' kg. '
    +'Devoluções de cliente ('+p.devolucoes.length+' NF, '+k(-p.devolucoesKg)+' kg) '+(p.descontaDev?'<b>estão descontadas</b>.':'<b>não estão descontadas</b>.')+' NFs marcadas para ignorar no Materiais faturados ficam fora.</p>'
    +'<p><b>Pronto para faturar</b>: quadros da Visão Geral publicada, já com as edições do site: FATURAMENTO PREVISTO, EMBALADO EM ESTOQUE, FILA DE EMBALAGEM e FILA DE PINTURA'+(p.incluirLib?', mais AGUARDANDO LIBERAÇÃO COMERCIAL ('+t(p.libKg)+', lançado no último dia porque depende do comercial)':' (AGUARDANDO LIBERAÇÃO COMERCIAL '+t(p.libKg)+' fora, por escolha)')+'. ESTOQUE SEM CLIENTE ('+t(p.semCli)+') não entra. Cada material só aparece uma vez. A data de cada um é a da PRÉVIA DE FATURAMENTO (pintura pela FILA DA PINTURA, cliente junto, pedido 100%, datas manuais).</p>'
-   +'<p><b>Ainda a produzir</b>: linhas da MONTAR PROGRAMAÇÃO (P7/P4) de hoje até '+esc(br(p.ultProd))+' que a prévia faz faturar até '+esc(br(p.ultimo))+'. O que fica pronto até '+esc(br(p.ultProd))+' e a prévia jogaria para depois do recesso fatura em '+esc(wd(p.diaPos))+'. '+(p.naoProgramadoKg>0.5?'Há <b>'+t(p.naoProgramadoKg)+'</b> de pedidos com entrega até '+esc(br(p.ultimo))+' ainda sem programação: não entram até serem programados.':'')+'</p>'
+   +'<p><b>Ainda a produzir</b>: carteira de DEZEMBRO da Carga vs Capacidade (mesma da aba Ferramentas por prensa, já sem o que vai para janeiro). O que está lançado na MONTAR PROGRAMAÇÃO ('+p.linhasProg+' linhas) vale como está; o resto da carteira de dezembro ('+t(p.autoKg)+') entra nos dias com capacidade até '+esc(br(p.ultProd))+', na ordem de entrega do PCP. A prévia decide o dia de faturar (pintura, pedido 100%, cliente junto) até '+esc(br(p.ultimo))+'. O que fica pronto até '+esc(br(p.ultProd))+' e a prévia jogaria para depois do recesso fatura em '+esc(wd(p.diaPos))+'. '+(p.naoProgramadoKg>0.5?'Outros <b>'+t(p.naoProgramadoKg)+'</b> de pedidos com entrega até '+esc(br(p.ultimo))+' ficaram para janeiro na Carga vs Capacidade (pintura sem espaço até '+esc(br(p.ultProd))+' ou limite de dezembro por cliente) e não entram.':'')+'</p>'
    +(cvt?'<p><b>Conferência com a Carga vs Capacidade</b> (kg/h real e turnos a rodar até '+esc(br(p.ultProd))+'): '+esc(cvt)+'.</p>':'')+'</div></details>';
   // configuração
   if(owner){
