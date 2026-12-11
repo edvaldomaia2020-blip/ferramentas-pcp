@@ -20,7 +20,7 @@
  const isoAdd=(s,n)=>{const t=new Date(s+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
  const wday=s=>new Date(s+'T12:00:00Z').getUTCDay();
  const fimMes=s=>{const t=new Date(s.slice(0,7)+'-01T12:00:00Z');t.setUTCMonth(t.getUTCMonth()+1);t.setUTCDate(0);return t.toISOString().slice(0,10)};
- const PADRAO={meta_kg:300000,ultimo_dia:'2026-12-18',ultimo_producao:'2026-12-16'}; // Edvaldo 11/12/2026: meta 300 t; fatura até 18/12; extrusão/pintura até 16/12
+ const PADRAO={minimo_kg:100,meta_kg:300000,ultimo_dia:'2026-12-18',ultimo_producao:'2026-12-16'}; // Edvaldo 11/12/2026: meta 300 t; fatura até 18/12; extrusão/pintura até 16/12
  // Exclusões da projeção (decisões do Edvaldo no chat em 11/12/2026). Valem só para esta aba (não mexem na Carga vs Capacidade).
  // onde: 'produzir' = sai da lista 3 · 'tudo' = sai das listas 2 e 3 (o já faturado real fica) · 'liberacao' = o pronto do cliente vai para AGUARDANDO LIBERAÇÃO COMERCIAL.
  // Ferramenta sem cliente: o pedido inteiro que tem a ferramenta sai da produção. Cliente + ferramenta: só os kg daquela ferramenta.
@@ -160,6 +160,13 @@
    if(rg.extra>=1){const cv=d.resumo_diario?.capacidade?.linhas||{},livre=['P7','P4'].reduce((s,k)=>s+Math.max(0,num(cv[k]?.cap)-num(cv[k]?.carga)),0);
     avisos.push(rg.cliente+' sem pintura: '+Math.round(rg.extra).toLocaleString('pt-BR')+' kg a produzir além da carga de dezembro da Carga vs Capacidade (espaço livre de extrusão até '+ultProd.slice(8,10)+'/'+ultProd.slice(5,7)+': '+Math.round(livre).toLocaleString('pt-BR')+' kg).')}
   }
+  // 11/12/2026 (Edvaldo): pedido pequeno (≤ minimo_kg, padrão 100 kg) não faz sentido contar: sai das listas 2 e 3 e do total.
+  // Soma por tipo + cliente + pedido (fila sem pedido soma por cliente). Já faturado nunca sai.
+  const minimo=Math.max(0,num(cfg.minimo_kg)),pequenos=[];
+  if(minimo>0){const gk=it=>it.tipo+'|'+G.get(it.cliente).nome+'|'+String(it.pedido||'').trim()+'|'+(it.liberacao?'L':''),soma=new Map();
+   for(const it of itens)soma.set(gk(it),(soma.get(gk(it))||0)+it.kg);
+   for(let i=itens.length-1;i>=0;i--){const it=itens[i],tot=soma.get(gk(it));if(tot>0&&tot<=minimo){pequenos.push(it);itens.splice(i,1);const rs=it.ajuste==='SEM PINTURA (DIRETORIA)'&&pv.regras.find(r=>r.onde==='sem_pintura'&&cliRegra(r,it.cliente));if(rs)rs.kg-=it.kg}}}
+  const pequenosKg=pequenos.reduce((s,x)=>s+x.kg,0);
   for(const it of itens){const g=G.get(it.cliente);g[it.tipo]+=it.kg}
   for(const x of fora){G.get(x.cliente).fora+=x.kg}
   const prontoKg=itens.filter(x=>x.tipo==='pronto').reduce((s,x)=>s+x.kg,0),produzirKg=itens.filter(x=>x.tipo==='produzir').reduce((s,x)=>s+x.kg,0);
@@ -183,7 +190,7 @@
    descontaDev:!!cfg.descontar_devolucoes,devolucoesKg:devol.reduce((s,n)=>s+num(n.kg),0),cancelamentosKg:cancel.reduce((s,n)=>s+num(n.kg),0),devolucoes:devol,cancelamentos:cancel,
    ultimaNF,exportado:m.exportado_em||'',dias,itens,fora,foraKg:fora.reduce((s,x)=>s+x.kg,0),naoProgramadoKg:naoProg,
    clientes:G.lista.filter(g=>Math.abs(g.fat)+g.pronto+g.produzir+g.fora>0.5).map(g=>({cliente:g.nome,fat:g.fat,pronto:g.pronto,produzir:g.produzir,total:g.fat+g.pronto+g.produzir,fora:g.fora,dev:g.dev})).sort((a,b)=>b.total-a.total),
-   regras:pv.regras,libKg:libKg+pv.regras.filter(r=>r.onde==='liberacao').reduce((s,r)=>s+r.kg,0),
+   regras:pv.regras,minimo,pequenos,pequenosKg,libKg:libKg+pv.regras.filter(r=>r.onde==='liberacao').reduce((s,r)=>s+r.kg,0),
    retirados:ret,retiradosKg:itens.filter(x=>x.retirado).reduce((s,x)=>s+x.kg,0),respeitaRet:!!cfg.respeitar_retirados,
    notasLista:[...notas,...cancel,...(cfg.descontar_devolucoes?devol:[])].filter(n=>String(n.data).slice(0,10)<hoje),
    cvc,avisos,linhasProg:pv.linhasProg,autoKg:pv.auto.kg,autoFonte:pv.auto.fonte,notas:notas.length};
@@ -200,8 +207,9 @@
    exc=body.exclusoes.map((r,i)=>{const o={cliente:String(r.cliente||'').trim().toLocaleUpperCase('pt-BR'),ferramenta:String(r.ferramenta||'').trim().toLocaleUpperCase('pt-BR'),onde:String(r.onde||''),obs:String(r.obs||'').trim()};
     if(!o.cliente&&!o.ferramenta)throw Error('Exclusão '+(i+1)+': informe o cliente ou a ferramenta.');if(!['produzir','tudo','liberacao','sem_pintura'].includes(o.onde))throw Error('Exclusão '+(i+1)+': escolha onde vale.');
     if((o.onde==='liberacao'||o.onde==='sem_pintura')&&!o.cliente)throw Error('Exclusão '+(i+1)+': esta regra precisa do cliente.');if(!o.cliente)delete o.cliente;if(!o.ferramenta)delete o.ferramenta;return o})}
-  next._gestao.projecaoMes={meta_kg:Math.round(meta),ultimo_dia:ult,ultimo_producao:ant.ultimo_producao||PADRAO.ultimo_producao,descontar_devolucoes:body.descontar_devolucoes===true,respeitar_retirados:body.respeitar_retirados===true,incluir_liberacao:body.incluir_liberacao!==false,...(exc?{exclusoes:exc}:{}),...(Array.isArray(body.removidas)?{exclusoesRemovidas:[...new Set([...(ant.exclusoesRemovidas||[]),...body.removidas.map(String).slice(0,200)])]}:ant.exclusoesRemovidas?{exclusoesRemovidas:ant.exclusoesRemovidas}:{}),em:new Date().toISOString()};
-  return 'Projeção do mês: meta '+Math.round(meta/1000)+' t · fatura até '+ult.slice(8,10)+'/'+ult.slice(5,7)+(body.descontar_devolucoes===true?' · desconta devoluções':'')+(body.incluir_liberacao===false?' · sem aguardando liberação':'')+(body.respeitar_retirados===true?' · sem os clientes retirados da Prévia':'')+(body.exclusoes!==undefined?' · '+exc.length+' exclusões':'');
+  const minimo=body.minimo_kg===undefined?(ant.minimo_kg??PADRAO.minimo_kg):Number(body.minimo_kg);if(!Number.isFinite(minimo)||minimo<0||minimo>5000)throw Error('Mínimo por pedido inválido: de 0 a 5.000 kg.');
+  next._gestao.projecaoMes={minimo_kg:Math.round(minimo),meta_kg:Math.round(meta),ultimo_dia:ult,ultimo_producao:ant.ultimo_producao||PADRAO.ultimo_producao,descontar_devolucoes:body.descontar_devolucoes===true,respeitar_retirados:body.respeitar_retirados===true,incluir_liberacao:body.incluir_liberacao!==false,...(exc?{exclusoes:exc}:{}),...(Array.isArray(body.removidas)?{exclusoesRemovidas:[...new Set([...(ant.exclusoesRemovidas||[]),...body.removidas.map(String).slice(0,200)])]}:ant.exclusoesRemovidas?{exclusoesRemovidas:ant.exclusoesRemovidas}:{}),em:new Date().toISOString()};
+  return 'Projeção do mês: meta '+Math.round(meta/1000)+' t · mínimo '+Math.round(minimo)+' kg/pedido · fatura até '+ult.slice(8,10)+'/'+ult.slice(5,7)+(body.descontar_devolucoes===true?' · desconta devoluções':'')+(body.incluir_liberacao===false?' · sem aguardando liberação':'')+(body.respeitar_retirados===true?' · sem os clientes retirados da Prévia':'')+(body.exclusoes!==undefined?' · '+exc.length+' exclusões':'');
  }
 
  /* ---------- tela ---------- */
@@ -274,11 +282,12 @@
   const ONDE={produzir:'Só falta produzir (lista 3)',tudo:'Tudo (listas 2 e 3)',liberacao:'Pronto vai p/ liberação comercial',sem_pintura:'Fatura sem pintura (todo o pedido a produzir entra)'};
   const totExc=p.regras.filter(r=>r.onde==='produzir'||r.onde==='tudo').reduce((s,r)=>s+r.kg,0),totSP=p.regras.filter(r=>r.onde==='sem_pintura').reduce((s,r)=>s+r.kg,0);
   h+='<details class="box"><summary>EXCLUSÕES E DECISÕES DA PROJEÇÃO — '+p.regras.length+' decisões · tiram '+t(totExc)+(totSP>=0.5?' · sem pintura soma '+t(totSP):'')+'</summary><p class="note">Valem só para esta aba (não mexem na Carga vs Capacidade nem na Prévia). O já faturado real nunca sai.</p>'
+   +(p.minimo>0?'<p class="note" style="margin:6px 12px"><b>PEDIDO PEQUENO:</b> pedido com até '+k(p.minimo)+' kg não conta (mude em META E PARÂMETROS). Tirou '+k(p.pequenosKg)+' kg'+(p.pequenos.length?': '+esc([...p.pequenos.reduce((m,x)=>{const c=x.cliente+(x.pedido?' '+x.pedido:'');m.set(c,(m.get(c)||0)+x.kg);return m},new Map())].map(([c,kg])=>c+' ('+k(kg)+')').join(', ')):'')+'.</p>':'')
    +tab(['Cliente','Ferramenta','Onde vale','Motivo','kg afetado',''],p.regras.map((r,i)=>'<tr><td>'+esc(r.cliente||'(todos)')+'</td><td>'+esc(r.ferramenta||'')+(r.ferramenta&&!r.cliente?' <span class="pill">pedido inteiro</span>':'')+'</td><td>'+esc(ONDE[r.onde]||r.onde)+'</td><td>'+esc(r.obs||'')+'</td><td class="n">'+k(r.kg)+'</td><td>'+(owner?'<button type="button" class="pj-del" data-i="'+i+'" title="Tirar esta exclusão">✕</button>':'')+'</td></tr>'))
    +(owner?'<form class="cfg" id="pj-exc" style="margin:8px 12px"><label>Cliente<input name="cliente" placeholder="ex.: NEO FORMAS"></label><label>Ferramenta<input name="ferramenta" placeholder="ex.: ETR-001"></label><label>Onde vale<select name="onde"><option value="produzir">Só falta produzir (lista 3)</option><option value="tudo">Tudo (listas 2 e 3)</option><option value="liberacao">Pronto vai p/ liberação comercial</option><option value="sem_pintura">Fatura sem pintura (todo o pedido a produzir)</option></select></label><label>Motivo<input name="obs"></label><button>INCLUIR E PUBLICAR</button></form>':'')+'</details>';
   // configuração
   if(owner){
-   h+='<div class="box"><h3>META E PARÂMETROS</h3><form class="cfg" id="pj-cfg"><label>Meta do mês (t)<input type="number" name="meta" min="1" step="0.1" value="'+(p.meta/1000)+'" required></label><label>Fatura até<input type="date" name="ultimo" value="'+esc(p.ultimo)+'" required></label><label class="ck"><input type="checkbox" name="lib"'+(p.incluirLib?' checked':'')+'>Contar AGUARDANDO LIBERAÇÃO COMERCIAL</label><label class="ck"><input type="checkbox" name="ret"'+(p.respeitaRet?' checked':'')+'>Tirar os clientes retirados da Prévia</label><label class="ck"><input type="checkbox" name="dev"'+(p.descontaDev?' checked':'')+'>Descontar devoluções</label><button>SALVAR E PUBLICAR</button></form><p class="note">Vale para todos que consultam a Central. Não altera NF, carteira nem programação.</p></div>';
+   h+='<div class="box"><h3>META E PARÂMETROS</h3><form class="cfg" id="pj-cfg"><label>Meta do mês (t)<input type="number" name="meta" min="1" step="0.1" value="'+(p.meta/1000)+'" required></label><label>Fatura até<input type="date" name="ultimo" value="'+esc(p.ultimo)+'" required></label><label>Desconsiderar pedido até (kg)<input type="number" name="minimo" min="0" max="5000" step="1" value="'+p.minimo+'" required></label><label class="ck"><input type="checkbox" name="lib"'+(p.incluirLib?' checked':'')+'>Contar AGUARDANDO LIBERAÇÃO COMERCIAL</label><label class="ck"><input type="checkbox" name="ret"'+(p.respeitaRet?' checked':'')+'>Tirar os clientes retirados da Prévia</label><label class="ck"><input type="checkbox" name="dev"'+(p.descontaDev?' checked':'')+'>Descontar devoluções</label><button>SALVAR E PUBLICAR</button></form><p class="note">Vale para todos que consultam a Central. Não altera NF, carteira nem programação.</p></div>';
   }else h+='<p class="note">Meta e parâmetros são definidos pelo Edvaldo.</p>';
   h+='<div class="tip" id="pj-tip"></div></div>';
   host.insertAdjacentHTML('beforeend',h);
@@ -288,12 +297,12 @@
    el.addEventListener('mousemove',e=>{tip.innerHTML='<b>'+esc(wd(x.data))+'</b><br>'+(x.real?'Faturado: '+k(x.real)+' kg<br>':'')+(x.pronto?'Em andamento: '+k(x.pronto)+' kg<br>':'')+(x.produzir?'Falta produzir: '+k(x.produzir)+' kg<br>':'')+'Acumulado: '+k(x.acumulado)+' kg ('+pct(x.acumulado)+')';tip.style.display='block';tip.style.left=Math.min(e.clientX+14,innerWidth-230)+'px';tip.style.top=(e.clientY+14)+'px'});
    el.addEventListener('mouseleave',()=>{tip.style.display='none'})});
   const lista=()=>p.regras.map(r=>({cliente:r.cliente,ferramenta:r.ferramenta,onde:r.onde,obs:r.obs}));
-  const salvarExc=(exclusoes,txt,removidas)=>save({action:'projecao_mes',removidas:removidas||[],meta_kg:p.meta,ultimo_dia:p.ultimo,incluir_liberacao:p.incluirLib,respeitar_retirados:p.respeitaRet,descontar_devolucoes:p.descontaDev,exclusoes,obs:txt});
+  const salvarExc=(exclusoes,txt,removidas)=>save({action:'projecao_mes',minimo_kg:p.minimo,removidas:removidas||[],meta_kg:p.meta,ultimo_dia:p.ultimo,incluir_liberacao:p.incluirLib,respeitar_retirados:p.respeitaRet,descontar_devolucoes:p.descontaDev,exclusoes,obs:txt});
   host.querySelectorAll('.pj-del').forEach(b=>b.onclick=()=>{const l=lista(),r=l[Number(b.dataset.i)];if(!confirm('Tirar a exclusão de '+(r.cliente||r.ferramenta)+'? Volta a contar na projeção.'))return;l.splice(Number(b.dataset.i),1);salvarExc(l,'tirou exclusão '+(r.cliente||'')+' '+(r.ferramenta||''),[chaveRegra(r)])});
   const fx=host.querySelector('#pj-exc');if(fx)fx.onsubmit=e=>{e.preventDefault();const v=Object.fromEntries(new FormData(fx));if(!v.cliente.trim()&&!v.ferramenta.trim()){alert('Informe o cliente ou a ferramenta.');return}salvarExc([...lista(),v],'incluiu exclusão '+v.cliente+' '+v.ferramenta)};
   const f=host.querySelector('#pj-cfg');
   if(f)f.onsubmit=e=>{e.preventDefault();const meta=Number(String(f.elements.meta.value).replace(',','.'))*1000;
-   save({action:'projecao_mes',meta_kg:meta,ultimo_dia:f.elements.ultimo.value,incluir_liberacao:f.elements.lib.checked,respeitar_retirados:f.elements.ret.checked,descontar_devolucoes:f.elements.dev.checked,obs:'ajuste na tela Projeção do mês'})};
+   save({action:'projecao_mes',minimo_kg:Number(String(f.elements.minimo.value).replace(',','.')),meta_kg:meta,ultimo_dia:f.elements.ultimo.value,incluir_liberacao:f.elements.lib.checked,respeitar_retirados:f.elements.ret.checked,descontar_devolucoes:f.elements.dev.checked,obs:'ajuste na tela Projeção do mês'})};
  }
 
  /* Barras por dia (faturado no passado; pronto + a produzir no futuro) + linha do acumulado + linha da meta. Um eixo só (kg). */
