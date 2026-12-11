@@ -117,7 +117,10 @@ window.centralCloud={context:null,async history(){const rows=await getDocs(query
   await load();
  }finally{saving=false;}
 }};
-{const salvarOrig=window.centralCloud.save;window.centralCloud.save=async function(body){try{return await salvarOrig.call(this,body)}catch(e){if(body&&['previa','pintura_producao','tinta_estoque','tinta_solicitacoes','prensa_ferramenta'].includes(body.action)&&String(e.message).startsWith('CONFLITO')){await load();return await salvarOrig.call(this,body)}throw e}}}
+/* Conflito por publicação de rodada (11/12/2026): os robôs publicam versão nova com frequência. Se outra tela publicou no meio,
+   recarrega a versão mais nova e reaplica a MESMA alteração sobre ela (com todas as validações de sempre); a transação continua
+   conferindo a versão. Só a restauração de uma posição antiga não é reaplicada sozinha. Até 4 tentativas. */
+{const salvarOrig=window.centralCloud.save;window.centralCloud.save=async function(body){for(let t=1;;t++){try{return await salvarOrig.call(this,body)}catch(e){if(!body||body.action==='restaurar'||!String(e.message).startsWith('CONFLITO'))throw e;if(t>=4)throw Error('Não foi possível salvar: a versão mudou várias vezes seguidas enquanto salvava. Suas alterações continuam na tela; clique SALVAR E PUBLICAR de novo.');el('message').textContent='Saiu versão nova enquanto salvava. Reaplicando suas alterações sobre ela…';await load();}}}}
 el('login').onsubmit=async e=>{e.preventDefault();let name=el('email').value.trim();if(!name.includes('@'))name+='@ferramentas.local';try{await setPersistence(auth,browserSessionPersistence);await signInWithEmailAndPassword(auth,name,el('password').value);el('password').value='';}catch(e){el('message').textContent='Não foi possível entrar. Confira usuário e senha.';}};
 function setToolsOpen(open){el('header-tools').hidden=!open;el('tools-toggle').setAttribute('aria-expanded',String(open));el('tools-toggle').textContent=open?'RECOLHER FERRAMENTAS ▴':'FERRAMENTAS ▾';}
 el('tools-toggle').onclick=()=>setToolsOpen(el('header-tools').hidden);
