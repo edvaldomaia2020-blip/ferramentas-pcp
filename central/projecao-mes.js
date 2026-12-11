@@ -85,7 +85,7 @@
   const nossos=nfs.filter(n=>num(n.kg)>0).map(n=>notaNum(n.nota)).filter(Number.isFinite);
   const lo=nossos.length?Math.min(...nossos)-3000:NaN,hi=nossos.length?Math.max(...nossos)+3000:NaN;
   const fatDia={},notas=[],cancel=[],devol=[];
-  for(const n of nfs){const kg=num(n.kg),dt=String(n.data).slice(0,10);
+  for(const n of nfs){const kg=num(n.kg),dt=String(n.data).slice(0,10);if(dt>=hoje)continue; // 11/12/2026 (Edvaldo): já faturado = Aureon até ontem
    if(kg>0){fatDia[dt]=(fatDia[dt]||0)+kg;G.get(n.cliente).fat+=kg;notas.push(n);continue}
    const nn=notaNum(n.nota);
    if(Number.isFinite(nn)&&nn>=lo&&nn<=hi){fatDia[dt]=(fatDia[dt]||0)+kg;G.get(n.cliente).fat+=kg;cancel.push(n)}
@@ -93,7 +93,7 @@
   const faturadoKg=Object.values(fatDia).reduce((s,v)=>s+v,0);
   const ultimaNF=nfs.reduce((x,n)=>String(n.data).slice(0,10)>x?String(n.data).slice(0,10):x,'');
   // NF de hoje (ou depois) já na base: abate do que a projeção põe hoje para o mesmo cliente (nunca conta duas vezes)
-  const nfHoje=new Map();for(const n of nfs)if(String(n.data).slice(0,10)>=hoje&&num(n.kg)>0){const g=G.get(n.cliente);nfHoje.set(g,(nfHoje.get(g)||0)+num(n.kg))}
+  const nfHoje=new Map(); // NF de hoje não conta no faturado (só até ontem), então o pronto de hoje fica inteiro
   // 2) e 3) PRONTO e A PRODUZIR pela prévia
   const pv=previa(d,hoje),r=pv.r,ret=(pv.manual.retirados||[]).filter(x=>up(x));
   const retirado=c=>ret.length>0&&ret.some(x=>up(c).includes(up(x)));
@@ -113,7 +113,7 @@
    itens.push({...o,tipo,data:dt<hoje?hoje:dt,ajuste:motivo});
   };
   for(const f of r.filas)entra({cliente:f.cliente,pedido:f.pedido||'',kg:f.kg,origem:FILAS_PRONTO[f.fila]||f.fila,faturaEm:f.faturaEm,regra:f.regra,manual:!!f.faturarEm},'pronto');
-  for(const l of r.linhas)if(l.total>0)entra({cliente:l.cliente,pedido:l.pedido,kg:l.total,origem:(l.ordem>=pv.nSite?'CARTEIRA DEZ. (CvC) ':'PROGRAMAÇÃO ')+l.data.slice(8,10)+'/'+l.data.slice(5,7),faturaEm:l.faturaEm,regra:l.regra,manual:!!l.faturarEm,pintado:l.pintadoKg},'produzir');
+  for(const l of r.linhas)if(l.total>0)entra({cliente:l.cliente,pedido:l.pedido,kg:l.total,origem:(l.ordem>=pv.nSite?'CARTEIRA DEZ. (CvC) ':'PROGRAMAÇÃO ')+l.data.slice(8,10)+'/'+l.data.slice(5,7),faturaEm:l.faturaEm,regra:l.regra,manual:!!l.faturarEm,pintado:l.pintadoKg,prod:l.data},'produzir');
   // NF de hoje já lançada abate o pronto de hoje do mesmo cliente
   for(const [g,kg]of nfHoje){let resto=kg;for(const it of itens)if(resto>0&&it.data===hoje&&it.tipo==='pronto'&&G.get(it.cliente)===g){const t=Math.min(resto,it.kg);it.kg-=t;resto-=t;it.abatidoNF=(it.abatidoNF||0)+t}}
   // AGUARDANDO LIBERAÇÃO COMERCIAL: já produzido, depende do comercial (entra no último dia se marcado)
@@ -127,7 +127,7 @@
   // dias do gráfico: do dia 1 ao último dia (seg-sex + qualquer dia com valor)
   const dias=[];let acc=0;
   for(let dt=mes+'-01';dt<=ultimo;dt=isoAdd(dt,1)){
-   const real=dt<hoje||(fatDia[dt]&&dt>=hoje)?num(fatDia[dt]):0;
+   const real=dt<hoje?num(fatDia[dt]):0;
    const pr=itens.filter(x=>x.data===dt&&x.tipo==='pronto').reduce((s,x)=>s+x.kg,0),pd=itens.filter(x=>x.data===dt&&x.tipo==='produzir').reduce((s,x)=>s+x.kg,0);
    const w=wday(dt);if((w===0||w===6)&&!real&&!pr&&!pd)continue;
    acc+=real+pr+pd;dias.push({data:dt,real,pronto:pr,produzir:pd,acumulado:acc,passado:dt<hoje,hoje:dt===hoje});
@@ -145,6 +145,7 @@
    ultimaNF,exportado:m.exportado_em||'',dias,itens,fora,foraKg:fora.reduce((s,x)=>s+x.kg,0),naoProgramadoKg:naoProg,
    clientes:G.lista.filter(g=>Math.abs(g.fat)+g.pronto+g.produzir+g.fora>0.5).map(g=>({cliente:g.nome,fat:g.fat,pronto:g.pronto,produzir:g.produzir,total:g.fat+g.pronto+g.produzir,fora:g.fora,dev:g.dev})).sort((a,b)=>b.total-a.total),
    retirados:ret,retiradosKg:itens.filter(x=>x.retirado).reduce((s,x)=>s+x.kg,0),respeitaRet:!!cfg.respeitar_retirados,
+   notasLista:[...notas,...cancel,...(cfg.descontar_devolucoes?devol:[])].filter(n=>String(n.data).slice(0,10)<hoje),
    cvc,avisos,linhasProg:pv.linhasProg,autoKg:pv.auto.kg,autoFonte:pv.auto.fonte,notas:notas.length};
  }
 
@@ -170,7 +171,7 @@
 .pjm table{border-collapse:collapse;width:100%;font-size:12px}.pjm th{background:var(--bg);color:var(--sub);font-size:11px;text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}.pjm td{padding:5px 8px;border-bottom:1px solid #EEF1F5;font-variant-numeric:tabular-nums}.pjm td.n,.pjm th.n{text-align:right}.pjm tfoot td{font-weight:700;background:var(--bg)}.pjm .tw{overflow-x:auto}
 .pjm .av{padding:7px 10px;background:#FFF4E0;border-left:4px solid #B7791F;border-radius:4px;font-size:12px}.pjm .note{font-size:12px;color:var(--sub);line-height:1.5}.pjm details>summary{cursor:pointer;font-weight:700;font-size:13px;padding:4px 0}
 .pjm form.cfg{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end}.pjm form.cfg label{display:flex;flex-direction:column;font-size:11px;color:var(--sub);gap:3px}.pjm form.cfg label.ck{flex-direction:row;align-items:center;gap:6px;font-size:12px;color:var(--ink)}.pjm form.cfg input[type=number],.pjm form.cfg input[type=date]{font:inherit;padding:5px 7px;border:1px solid #B8C4D3;border-radius:4px;width:130px}.pjm form.cfg button{font:inherit;font-weight:700;padding:7px 14px;border-radius:4px;border:0;background:#0F766E;color:#fff;cursor:pointer}
-.pjm .pill{display:inline-block;font-size:10px;font-weight:700;padding:1px 6px;border-radius:3px;background:#EEF1F5;color:var(--sub)}`;
+.pjm details.lst{border-left:6px solid var(--c);padding:0}.pjm details.lst>summary{padding:10px 12px;font-size:14px;list-style-position:inside}.pjm details.lst>summary span{display:block;font-weight:400;font-size:12px;color:var(--sub);margin:2px 0 0 18px}.pjm details.lst[open]>summary{border-bottom:1px solid var(--line)}.pjm details.lst>.tw,.pjm details.lst>.note{margin:8px 12px}.pjm .rs{color:#8A5300}.pjm .pill.rs{background:#FFF1D6;color:#8A5300}.pjm tr.rsv td{background:#FFFAF0}.pjm .pill{display:inline-block;font-size:10px;font-weight:700;padding:1px 6px;border-radius:3px;background:#EEF1F5;color:var(--sub)}`;
  let estilo=false;
  function render(host,ctx,u){
   const {esc,save}=u,d=ctx.data,owner=ctx.owner;
@@ -183,40 +184,44 @@
   const wd=s=>['dom','seg','ter','qua','qui','sex','sáb'][wday(s)]+' '+br(s);
   const nomeMes=new Date(p.mes+'-15T12:00:00Z').toLocaleDateString('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'}).toUpperCase();
   const pct=x=>p.meta>0?Math.round(100*x/p.meta)+'%':'';
-  let h='<div class="pjm"><div class="tt"><div><h2>PROJEÇÃO DE FECHAMENTO DO MÊS — '+esc(nomeMes)+'</h2><p>Faturamento em kg · já faturado + pronto para faturar + ainda a produzir, com faturamento até '+esc(wd(p.ultimo))+' (fábrica produz até '+esc(br(p.ultProd))+')</p></div><p>NFs até '+esc(br(p.ultimaNF)||'—')+' · Aureon '+esc(String(p.exportado).replace('T',' ').slice(0,16))+'</p></div>';
+  let h='<div class="pjm"><div class="tt"><div><h2>PROJEÇÃO DE FECHAMENTO DO MÊS — '+esc(nomeMes)+'</h2><p>Faturamento em kg · já faturado + em andamento pra faturar + falta produzir, com faturamento até '+esc(wd(p.ultimo))+' (fábrica produz até '+esc(br(p.ultProd))+')</p></div><p>NFs até '+esc(br(p.ultimaNF)||'—')+' · Aureon '+esc(String(p.exportado).replace('T',' ').slice(0,16))+'</p></div>';
   for(const a of p.avisos)h+='<div class="av">'+esc(a)+'</div>';
   const atinge=p.total>=p.meta;
-  h+='<div class="kp"><div class="k" style="--c:var(--fat)"><span>JÁ FATURADO NO MÊS</span><b>'+t(p.faturadoKg)+'</b><small>'+k(p.faturadoKg)+' kg · '+pct(p.faturadoKg)+' da meta</small></div>'
-   +'<div class="k" style="--c:var(--pro)"><span>PRONTO PARA FATURAR</span><b>'+t(p.prontoKg)+'</b><small>'+k(p.prontoKg)+' kg · filas da Visão Geral'+(p.incluirLib&&p.libKg?' + liberação comercial':'')+'</small></div>'
-   +'<div class="k" style="--c:var(--prd)"><span>AINDA A PRODUZIR E FATURAR</span><b>'+t(p.produzirKg)+'</b><small>'+k(p.produzirKg)+' kg · carteira de dezembro até '+esc(br(p.ultProd))+'</small></div>'
+  h+='<div class="kp"><div class="k" style="--c:var(--fat)"><span>JÁ FATURADO (AUREON ATÉ ONTEM)</span><b>'+t(p.faturadoKg)+'</b><small>'+k(p.faturadoKg)+' kg · '+pct(p.faturadoKg)+' da meta</small></div>'
+   +'<div class="k" style="--c:var(--pro)"><span>EM ANDAMENTO PRA FATURAR</span><b>'+t(p.prontoKg)+'</b><small>'+k(p.prontoKg)+' kg · filas, previsto e embalado'+(p.incluirLib&&p.libKg>=0.5?' · '+t(p.libKg)+' de liberação comercial (ressalva)':'')+'</small></div>'
+   +'<div class="k" style="--c:var(--prd)"><span>FALTA PRODUZIR PRA FATURAR</span><b>'+t(p.produzirKg)+'</b><small>'+k(p.produzirKg)+' kg · pedidos da carteira de dezembro até '+esc(br(p.ultProd))+'</small></div>'
    +'<div class="k tot"><span>PROJEÇÃO DO MÊS</span><b>'+t(p.total)+'</b><small>'+k(p.total)+' kg · '+pct(p.total)+' da meta</small></div>'
    +'<div class="k meta '+(atinge?'ok':'bad')+'"><span>META '+t(p.meta)+' · '+(atinge?'EXCEDE':'FALTA')+'</span><b>'+(atinge?'+':'−')+t(Math.abs(p.falta))+'</b><small>'+(atinge?'✔ projeção acima da meta':'✕ projeção abaixo da meta')+'</small></div></div>';
   // barra empilhada × meta
   const esc100=Math.max(p.meta,p.total)*1.04||1,w=x=>(100*Math.max(0,x)/esc100).toFixed(2)+'%';
   h+='<div class="box"><div class="bar" role="img" aria-label="Projeção '+t(p.total)+' contra meta '+t(p.meta)+'"><i style="width:'+w(p.faturadoKg)+';background:var(--fat)" title="Já faturado '+k(p.faturadoKg)+' kg"></i><i style="width:'+w(p.prontoKg)+';background:var(--pro)" title="Pronto '+k(p.prontoKg)+' kg"></i><i style="width:'+w(p.produzirKg)+';background:var(--prd)" title="A produzir '+k(p.produzirKg)+' kg"></i><span class="mt" style="left:'+w(p.meta)+'" title="Meta '+k(p.meta)+' kg"></span></div>'
-   +'<div class="leg" style="margin-top:6px"><span><i style="background:var(--fat)"></i>Já faturado</span><span><i style="background:var(--pro)"></i>Pronto para faturar</span><span><i style="background:var(--prd)"></i>Ainda a produzir</span><span><i style="background:none;border-left:2px dashed var(--bad);border-radius:0"></i>Meta '+t(p.meta)+'</span></div></div>';
+   +'<div class="leg" style="margin-top:6px"><span><i style="background:var(--fat)"></i>Já faturado</span><span><i style="background:var(--pro)"></i>Em andamento pra faturar</span><span><i style="background:var(--prd)"></i>Falta produzir</span><span><i style="background:none;border-left:2px dashed var(--bad);border-radius:0"></i>Meta '+t(p.meta)+'</span></div></div>';
   // gráfico por dia
   h+='<div class="box"><h3>FATURAMENTO POR DIA E ACUMULADO</h3>'+grafico(p,esc,k,t,wd)+'</div>';
-  // tabela por dia
-  h+='<details class="box"><summary>TABELA POR DIA</summary><div class="tw"><table><thead><tr><th>Dia</th><th class="n">Faturado kg</th><th class="n">Pronto kg</th><th class="n">A produzir kg</th><th class="n">Acumulado kg</th><th class="n">% da meta</th></tr></thead><tbody>'
-   +p.dias.map(x=>'<tr><td>'+esc(wd(x.data))+(x.hoje?' <span class="pill">HOJE</span>':'')+'</td><td class="n">'+(x.real?k(x.real):'')+'</td><td class="n">'+(x.pronto?k(x.pronto):'')+'</td><td class="n">'+(x.produzir?k(x.produzir):'')+'</td><td class="n">'+k(x.acumulado)+'</td><td class="n">'+pct(x.acumulado)+'</td></tr>').join('')+'</tbody></table></div></details>';
-  // por cliente
-  const cs=p.clientes,sm=f=>cs.reduce((s,x)=>s+x[f],0);
-  h+='<div class="box"><h3>DETALHE POR CLIENTE</h3><div class="tw"><table><thead><tr><th>Cliente</th><th class="n">Já faturado</th><th class="n">Pronto</th><th class="n">A produzir</th><th class="n">Projeção do mês</th><th class="n">Fica p/ depois</th></tr></thead><tbody>'
-   +cs.map((x,i)=>'<tr'+(i>=25?' class="pj-mais" hidden':'')+'><td>'+esc(x.cliente)+'</td><td class="n">'+(Math.abs(x.fat)>0.5?k(x.fat):'')+'</td><td class="n">'+(x.pronto>0.5?k(x.pronto):'')+'</td><td class="n">'+(x.produzir>0.5?k(x.produzir):'')+'</td><td class="n"><b>'+k(x.total)+'</b></td><td class="n">'+(x.fora>0.5?k(x.fora):'')+'</td></tr>').join('')
-   +(cs.length>25?'<tr><td colspan="6"><button type="button" id="pj-mais" style="font:inherit;font-size:12px;border:1px solid #B8C4D3;background:#fff;border-radius:4px;padding:3px 10px;cursor:pointer">MOSTRAR OS OUTROS '+(cs.length-25)+' CLIENTES</button></td></tr>':'')+'</tbody><tfoot><tr><td>TOTAL</td><td class="n">'+k(sm('fat'))+'</td><td class="n">'+k(sm('pronto'))+'</td><td class="n">'+k(sm('produzir'))+'</td><td class="n">'+k(sm('total'))+'</td><td class="n">'+k(sm('fora'))+'</td></tr></tfoot></table></div></div>';
-  // o que fica para depois e itens da projeção
-  const linhaIt=x=>'<tr><td>'+esc(x.cliente)+'</td><td>'+esc(x.pedido)+'</td><td>'+esc(x.origem)+'</td><td>'+esc(x.data?wd(x.data):x.motivo||'')+(x.ajuste?' <span class="pill">'+esc(x.ajuste)+'</span>':'')+(x.retirado?' <span class="pill">RETIRADO DA PRÉVIA</span>':'')+(x.abatidoNF?' <span class="pill">NF de hoje −'+k(x.abatidoNF)+' kg</span>':'')+'</td><td class="n">'+k(x.kg)+'</td></tr>';
-  const ord=(a,b)=>(a.data||'').localeCompare(b.data||'')||b.kg-a.kg;
-  h+='<details class="box"><summary>O QUE ENTRA NA PROJEÇÃO ('+p.itens.filter(x=>x.kg>=0.5).length+' linhas)</summary><div class="tw"><table><thead><tr><th>Cliente</th><th>Pedido</th><th>Origem</th><th>Fatura</th><th class="n">kg</th></tr></thead><tbody>'+p.itens.filter(x=>x.kg>=0.5).sort(ord).map(linhaIt).join('')+'</tbody></table></div></details>';
-  h+='<details class="box"><summary>FICA PARA DEPOIS DE '+esc(br(p.ultimo))+' · '+t(p.foraKg)+'</summary><p class="note">Material já produzido ou programado que, pelas regras da prévia (pedido 100%, cliente junto, data manual, fila da pintura), não fatura até o último dia.</p><div class="tw"><table><thead><tr><th>Cliente</th><th>Pedido</th><th>Origem</th><th>Motivo</th><th class="n">kg</th></tr></thead><tbody>'+p.fora.sort((a,b)=>b.kg-a.kg).map(x=>linhaIt({...x,data:null})).join('')+'</tbody></table></div></details>';
-  // como foi calculado
-  const cv=p.cvc,cvt=cv?['P7','P4','Pintura'].filter(x=>cv[x]).map(x=>x+': cabe '+t(cv[x].cabe)+' de '+t(cv[x].carga)+(num(cv[x].nao_cabe)>0.5?' (não cabe '+t(cv[x].nao_cabe)+')':'')).join(' · '):'';
-  h+='<details class="box"><summary>COMO A PROJEÇÃO É CALCULADA</summary><div class="note"><p><b>Já faturado</b>: NFs do Aureon de '+esc(nomeMes.toLowerCase())+' ('+p.notas+' linhas). Cancelamento/reemissão (linha negativa com número da nossa sequência) desconta '+k(-p.cancelamentosKg)+' kg. '
-   +'Devoluções de cliente ('+p.devolucoes.length+' NF, '+k(-p.devolucoesKg)+' kg) '+(p.descontaDev?'<b>estão descontadas</b>.':'<b>não estão descontadas</b>.')+' NFs marcadas para ignorar no Materiais faturados ficam fora.</p>'
-   +'<p><b>Pronto para faturar</b>: quadros da Visão Geral publicada, já com as edições do site: FATURAMENTO PREVISTO, EMBALADO EM ESTOQUE, FILA DE EMBALAGEM e FILA DE PINTURA'+(p.incluirLib?', mais AGUARDANDO LIBERAÇÃO COMERCIAL ('+t(p.libKg)+', lançado no último dia porque depende do comercial)':' (AGUARDANDO LIBERAÇÃO COMERCIAL '+t(p.libKg)+' fora, por escolha)')+'. ESTOQUE SEM CLIENTE ('+t(p.semCli)+') não entra. Clientes que estão na lista RETIRADOS da Prévia de faturamento ('+esc((p.retirados||[]).join(', ')||'nenhum')+') '+(p.respeitaRet?'<b>estão fora</b> da projeção.':'<b>entram</b> ('+t(p.retiradosKg)+'), porque a regra é contar tudo menos estoque sem cliente; marque a caixa abaixo para tirá-los.')+' Cada material só aparece uma vez. A data de cada um é a da PRÉVIA DE FATURAMENTO (pintura pela FILA DA PINTURA, cliente junto, pedido 100%, datas manuais).</p>'
-   +'<p><b>Ainda a produzir</b>: carteira de DEZEMBRO da Carga vs Capacidade (mesma da aba Ferramentas por prensa, já sem o que vai para janeiro). O que está lançado na MONTAR PROGRAMAÇÃO ('+p.linhasProg+' linhas) vale como está; o resto da carteira de dezembro ('+t(p.autoKg)+') entra nos dias com capacidade até '+esc(br(p.ultProd))+', na ordem de entrega do PCP. A prévia decide o dia de faturar (pintura, pedido 100%, cliente junto) até '+esc(br(p.ultimo))+'. O que fica pronto até '+esc(br(p.ultProd))+' e a prévia jogaria para depois do recesso fatura em '+esc(wd(p.diaPos))+'. '+(p.naoProgramadoKg>0.5?'Outros <b>'+t(p.naoProgramadoKg)+'</b> de pedidos com entrega até '+esc(br(p.ultimo))+' ficaram para janeiro na Carga vs Capacidade (pintura sem espaço até '+esc(br(p.ultProd))+' ou limite de dezembro por cliente) e não entram.':'')+'</p>'
-   +(cvt?'<p><b>Conferência com a Carga vs Capacidade</b> (kg/h real e turnos a rodar até '+esc(br(p.ultProd))+'): '+esc(cvt)+'.</p>':'')+'</div></details>';
+  // 11/12/2026 (Edvaldo): só três listas recolhíveis, com o total no título
+  const pedAg=(arr)=>{const m=new Map();for(const x of arr){if(x.kg<0.5)continue;const key=nm(x.cliente)+'|'+(x.pedido||'')+'|'+(x.liberacao?'L':'');const o=m.get(key)||{cliente:x.cliente,pedido:x.pedido||'',kg:0,origens:new Set(),datas:new Set(),fat:new Set(),lib:!!x.liberacao,ret:false};
+   o.kg+=x.kg;o.origens.add(String(x.origem||'').replace(/ \d{2}\/\d{2}$/,''));if(x.prod)o.datas.add(x.prod);if(x.data)o.fat.add(x.data);if(x.retirado)o.ret=true;m.set(key,o)}
+   return [...m.values()].sort((a,b)=>[...a.fat].sort()[0]<[...b.fat].sort()[0]?-1:[...a.fat].sort()[0]>[...b.fat].sort()[0]?1:b.kg-a.kg)};
+  const datasTxt=s=>[...s].sort().map(br).join(', ');
+  const tab=(heads,rows,foot)=>'<div class="tw"><table><thead><tr>'+heads.map(x=>'<th'+(x.endsWith('kg')?' class="n"':'')+'>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody>'+(foot||'')+'</table></div>';
+  const foraDe=tipo=>{const f=pedAg(p.fora.filter(x=>x.tipo===tipo).map(x=>({...x,data:null})));if(!f.length)return '';const mot=new Map(p.fora.filter(x=>x.tipo===tipo).map(x=>[nm(x.cliente)+'|'+(x.pedido||''),x.motivo]));
+   return '<p class="note" style="margin:8px 0 2px"><b>Não fecha até '+esc(br(p.ultimo))+' (fora do total): '+k(f.reduce((s,x)=>s+x.kg,0))+' kg</b></p>'+tab(['Cliente','Pedido','Motivo','kg'],f.map(x=>'<tr style="color:#5A6472"><td>'+esc(x.cliente)+'</td><td>'+esc(x.pedido)+'</td><td>'+esc(mot.get(nm(x.cliente)+'|'+x.pedido)||'')+'</td><td class="n">'+k(x.kg)+'</td></tr>'))};
+  // 1) JÁ FATURADO
+  const porCli=new Map();for(const n of p.notasLista){const key=nm(n.cliente);const o=porCli.get(key)||{cliente:n.cliente,kg:0,nfs:new Set(),ult:''};o.kg+=num(n.kg);o.nfs.add(n.nota);const dt=String(n.data).slice(0,10);if(dt>o.ult)o.ult=dt;porCli.set(key,o)}
+  const fatRows=[...porCli.values()].filter(x=>Math.abs(x.kg)>=0.5).sort((a,b)=>b.kg-a.kg);
+  h+='<details class="box lst" style="--c:var(--fat)"><summary>1 · JÁ FATURADO — '+t(p.faturadoKg)+' <span>Aureon até '+esc(br(p.ultimaNF))+' (até ontem) · '+fatRows.length+' clientes</span></summary>'
+   +tab(['Cliente','NFs','Última NF','kg'],fatRows.map(x=>'<tr><td>'+esc(x.cliente)+'</td><td>'+x.nfs.size+'</td><td>'+esc(br(x.ult))+'</td><td class="n">'+k(x.kg)+'</td></tr>'),'<tfoot><tr><td>TOTAL</td><td></td><td></td><td class="n">'+k(p.faturadoKg)+'</td></tr></tfoot>')
+   +'<p class="note">Cancelamento/reemissão (nossa sequência) descontado: '+k(p.cancelamentosKg)+' kg. Devoluções de cliente '+(p.descontaDev?'descontadas':'não descontadas')+': '+k(p.devolucoesKg)+' kg. NF de hoje entra amanhã, com a coleta do Aureon.</p></details>';
+  // 2) EM ANDAMENTO PRA FATURAR
+  const andam=pedAg(p.itens.filter(x=>x.tipo==='pronto')),libKgL=andam.filter(x=>x.lib).reduce((s,x)=>s+x.kg,0);
+  h+='<details class="box lst" style="--c:var(--pro)"><summary>2 · EM ANDAMENTO PRA FATURAR — '+t(p.prontoKg)+' <span>filas, previsto e embalado que fecham até '+esc(br(p.ultimo))+(libKgL>=0.5?' · <b class="rs">inclui '+t(libKgL)+' de LIBERAÇÃO COMERCIAL (com ressalva)</b>':'')+'</span></summary>'
+   +tab(['Cliente','Pedido','Onde está','Fatura','kg'],andam.map(x=>'<tr'+(x.lib?' class="rsv"':'')+'><td>'+esc(x.cliente)+(x.ret?' <span class="pill">RETIRADO DA PRÉVIA</span>':'')+'</td><td>'+esc(x.pedido)+'</td><td>'+esc([...x.origens].join(' + '))+(x.lib?' <span class="pill rs">RESSALVA: depende do comercial liberar</span>':'')+'</td><td>'+esc(x.lib?'até '+br(p.ultimo):datasTxt(x.fat))+'</td><td class="n">'+k(x.kg)+'</td></tr>'),'<tfoot><tr><td>TOTAL</td><td></td><td></td><td></td><td class="n">'+k(p.prontoKg)+'</td></tr></tfoot>')
+   +foraDe('pronto')+'</details>';
+  // 3) FALTA PRODUZIR PRA FATURAR
+  const prod=pedAg(p.itens.filter(x=>x.tipo==='produzir'));
+  h+='<details class="box lst" style="--c:var(--prd)"><summary>3 · FALTA PRODUZIR PRA FATURAR — '+t(p.produzirKg)+' <span>pedidos da carteira de dezembro, produzidos até '+esc(br(p.ultProd))+'</span></summary>'
+   +tab(['Cliente','Pedido','Produz','Fatura','kg'],prod.map(x=>'<tr><td>'+esc(x.cliente)+(x.ret?' <span class="pill">RETIRADO DA PRÉVIA</span>':'')+'</td><td>'+esc(x.pedido)+'</td><td>'+esc(datasTxt(x.datas))+'</td><td>'+esc(datasTxt(x.fat))+'</td><td class="n">'+k(x.kg)+'</td></tr>'),'<tfoot><tr><td>TOTAL</td><td></td><td></td><td></td><td class="n">'+k(p.produzirKg)+'</td></tr></tfoot>')
+   +foraDe('produzir')+'</details>';
   // configuração
   if(owner){
    h+='<div class="box"><h3>META E PARÂMETROS</h3><form class="cfg" id="pj-cfg"><label>Meta do mês (t)<input type="number" name="meta" min="1" step="0.1" value="'+(p.meta/1000)+'" required></label><label>Fatura até<input type="date" name="ultimo" value="'+esc(p.ultimo)+'" required></label><label class="ck"><input type="checkbox" name="lib"'+(p.incluirLib?' checked':'')+'>Contar AGUARDANDO LIBERAÇÃO COMERCIAL</label><label class="ck"><input type="checkbox" name="ret"'+(p.respeitaRet?' checked':'')+'>Tirar os clientes retirados da Prévia</label><label class="ck"><input type="checkbox" name="dev"'+(p.descontaDev?' checked':'')+'>Descontar devoluções</label><button>SALVAR E PUBLICAR</button></form><p class="note">Vale para todos que consultam a Central. Não altera NF, carteira nem programação.</p></div>';
@@ -226,9 +231,8 @@
   // tooltip do gráfico
   const tip=host.querySelector('#pj-tip');
   host.querySelectorAll('[data-pj-dia]').forEach(el=>{const x=p.dias[Number(el.dataset.pjDia)];
-   el.addEventListener('mousemove',e=>{tip.innerHTML='<b>'+esc(wd(x.data))+'</b><br>'+(x.real?'Faturado: '+k(x.real)+' kg<br>':'')+(x.pronto?'Pronto: '+k(x.pronto)+' kg<br>':'')+(x.produzir?'A produzir: '+k(x.produzir)+' kg<br>':'')+'Acumulado: '+k(x.acumulado)+' kg ('+pct(x.acumulado)+')';tip.style.display='block';tip.style.left=Math.min(e.clientX+14,innerWidth-230)+'px';tip.style.top=(e.clientY+14)+'px'});
+   el.addEventListener('mousemove',e=>{tip.innerHTML='<b>'+esc(wd(x.data))+'</b><br>'+(x.real?'Faturado: '+k(x.real)+' kg<br>':'')+(x.pronto?'Em andamento: '+k(x.pronto)+' kg<br>':'')+(x.produzir?'Falta produzir: '+k(x.produzir)+' kg<br>':'')+'Acumulado: '+k(x.acumulado)+' kg ('+pct(x.acumulado)+')';tip.style.display='block';tip.style.left=Math.min(e.clientX+14,innerWidth-230)+'px';tip.style.top=(e.clientY+14)+'px'});
    el.addEventListener('mouseleave',()=>{tip.style.display='none'})});
-  host.querySelector('#pj-mais')?.addEventListener('click',e=>{host.querySelectorAll('.pj-mais').forEach(r=>r.hidden=false);e.target.closest('tr').remove()});
   const f=host.querySelector('#pj-cfg');
   if(f)f.onsubmit=e=>{e.preventDefault();const meta=Number(String(f.elements.meta.value).replace(',','.'))*1000;
    save({action:'projecao_mes',meta_kg:meta,ultimo_dia:f.elements.ultimo.value,incluir_liberacao:f.elements.lib.checked,respeitar_retirados:f.elements.ret.checked,descontar_devolucoes:f.elements.dev.checked,obs:'ajuste na tela Projeção do mês'})};
@@ -266,7 +270,7 @@
   // áreas de hover (maiores que a marca)
   p.dias.forEach((x,i)=>{s+='<rect data-pj-dia="'+i+'" x="'+(L+pw*i/n)+'" y="'+T+'" width="'+(pw/n)+'" height="'+ph+'" fill="transparent"/>'});
   s+='</svg>';
-  return '<div class="leg"><span><i style="background:#2E7D4F"></i>Já faturado</span><span><i style="background:#7A5AA8"></i>Pronto para faturar</span><span><i style="background:#B7791F"></i>Ainda a produzir</span><span>● linha cheia = acumulado faturado · ○ tracejada = projeção</span></div><div class="tw">'+s+'</div>';
+  return '<div class="leg"><span><i style="background:#2E7D4F"></i>Já faturado</span><span><i style="background:#7A5AA8"></i>Em andamento pra faturar</span><span><i style="background:#B7791F"></i>Falta produzir</span><span>● linha cheia = acumulado faturado · ○ tracejada = projeção</span></div><div class="tw">'+s+'</div>';
  }
 
  const api={projetar,aplicar,render,PADRAO};
