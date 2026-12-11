@@ -2,6 +2,7 @@
    Lê e grava pelo serviço local do computador PCP (127.0.0.1:8771, regras_central.py). Salvar não coleta nem publica:
    o robô usa as regras na próxima rodada (02 / PUBLICAR).
    10/12/2026 (Edvaldo, comercial): coluna Limite dez. kg por cliente, lida pela Carga vs Capacidade.
+   11/12/2026 (Edvaldo): TURNOS A RODAR por data (calendario_turnos), lido pela Carga vs Capacidade, tarugo e Ferramentas por prensa.
    11/12/2026 (Edvaldo): congelamento das sobras de dezembro retirado (carga real pela carteira); MGM sem limite, AELSON 2.000 kg.
    07/12/2026: a VERIFICAR REJEIÇÃO saiu da Visão Geral e veio para cá (marcar REJEITADO/SUCATA, MANTER/EXCLUIR por pedido/item). */
 (()=>{
@@ -49,7 +50,8 @@
   function lists(){
    return {ped:Object.entries(R.pedidos||{}).map(([p,v])=>({pedido:p,...v})),cli:Object.entries(R.clientes||{}).map(([n,v])=>({nome:n,...v})),
     gru:Object.entries(R.grupos||{}).map(([n,v])=>({nome:n,membros:(v||[]).join(', ')})),nf:(R.nf_canceladas||[]).map(x=>typeof x==='string'?{nf:x,obs:''}:x),
-    rej:Object.entries(R.rejeicao||{}).map(([c,v])=>({chave:c,...v}))};
+    rej:Object.entries(R.rejeicao||{}).map(([c,v])=>({chave:c,...v})),
+    tur:Object.entries(R.calendario_turnos||{}).sort(([a],[b])=>a<b?-1:1).map(([d,v])=>({data:d,tDia:!!(v||{}).Dia,tNoite:!!(v||{}).Noite,obs:(v||{}).obs||''}))};
   }
   let L=null;
   function harvest(){
@@ -63,6 +65,7 @@
    for(const x of L.ped){const p=String(x.pedido).trim();if(!p)continue;if(out.pedidos[p])throw Error('Pedido '+p+' aparece duas vezes.');out.pedidos[p]={decisao:x.decisao,depende:String(x.depende||'').split(/[,; ]+/).filter(Boolean),obs:x.obs||'',em:x.em||'',origem:x.origem||'Central'}}
    for(const x of L.cli){const n=String(x.nome).trim();if(!n)continue;const lim=String(x.limite_dezembro_kg??'').trim(),limN=lim===''?'':Number(lim.replace(/\./g,'').replace(',','.'));if(lim!==''&&!(limN>=0))throw Error('Limite de dezembro de '+n+': número inválido.');out.clientes[n]={limite_dezembro_kg:limN,carga_min_kg:x.carga_min_kg,carga_fatura_embalado:!!x.carga_fatura_embalado,aceita_parcial:!!x.aceita_parcial,parcial_min_kg:x.parcial_min_kg,so_100:!!x.so_100,espera_todos_pedidos:!!x.espera_todos_pedidos,fora_da_previsao:!!x.fora_da_previsao,dias_semana:x.dias_semana||[],obs:x.obs||''}}
    for(const x of L.gru){const n=String(x.nome).trim();if(n)out.grupos[n]=String(x.membros||'').split(',').map(s=>s.trim()).filter(Boolean)}
+   out.calendario_turnos={};for(const x of L.tur){const d=String(x.data||'').trim();if(!d)continue;if(!/^\d{4}-\d{2}-\d{2}$/.test(d))throw Error('Turnos a rodar: data inválida ('+d+').');if(out.calendario_turnos[d])throw Error('Turnos a rodar: '+d+' aparece duas vezes.');out.calendario_turnos[d]={Dia:!!x.tDia,Noite:!!x.tNoite,obs:x.obs||''}}
    if(st.rejeicao_decisoes){out.rejeicao={};for(const x of L.rej){const c=String(x.chave).trim().replace('-','/');if(!c)continue;if(out.rejeicao[c])throw Error('Pedido/item '+c+' aparece duas vezes na rejeição.');out.rejeicao[c]={decisao:x.decisao,obs:x.obs||'',em:x.em||'',origem:x.origem||'Central'}}}
    return out;
   }
@@ -101,6 +104,9 @@
    +'<h3>NOTAS CANCELADAS NO AUREON</h3><p>Nota cancelada não baixa pedido. Use o formato 29361-1.</p>'
    +'<div data-tab="nf">'+table(['Nota','Observação',''],L.nf.map((x,i)=>[inp('nf',x.nf,'size="10"'),inp('obs',x.obs,'size="50"'),btn('del-nf',i,'Remover')]))
    +'</div><div class="cv-tools">'+btn('add-nf',0,'+ NOTA')+'</div>'
+   +'<h3>TURNOS A RODAR (CARGA VS CAPACIDADE)</h3><p>Data listada aqui vale só com os turnos marcados (12 h cada; nenhum marcado = parado). P7, P4 e pintura usam este calendário na Carga vs Capacidade, no consumo de tarugo e em Ferramentas por prensa. Data fora da lista segue a regra geral.</p>'
+   +'<div data-tab="tur">'+table(['Data','Dia','Noite','Observação',''],L.tur.map((x,i)=>[inp('data',x.data,'type="date"'),chk('tDia',x.tDia),chk('tNoite',x.tNoite),inp('obs',x.obs,'size="40"'),btn('del-tur',i,'Remover')]))
+   +'</div><div class="cv-tools">'+btn('add-tur',0,'+ DATA')+'</div>'
    +'<h3>PARÂMETROS DO ROBÔ</h3>'
    +table(['Parâmetro','Valor'],Object.keys(NOMES).map(k=>[esc(NOMES[k]),'<input data-param="'+k+'" size="6" value="'+esc(PCT.has(k)?Math.round((R.parametros[k]??0)*1000)/10:R.parametros[k]??'')+'">']))
    +'<div class="cv-tools"><button type="button" id="rg-save">SALVAR REGRAS</button></div>'
@@ -109,7 +115,7 @@
    area.querySelectorAll('[data-rej]').forEach(b=>b.onclick=()=>{harvest();const [c,d]=b.dataset.rej.split('|'),o=L.rej.find(x=>x.chave===c);
     if(o){o.decisao=d;o.em=''}else L.rej.push({chave:c,decisao:d,obs:'',em:''});draw();msg('Decisão '+d+' para '+c+' ainda não salva. Clique SALVAR REGRAS.',false)});
    area.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{harvest();const [op,k]=b.dataset.act.split('-'),i=Number(b.dataset.i);
-    if(op==='del')L[k].splice(i,1);else L[k].push(k==='ped'?{pedido:'',decisao:'FATURAR HOJE',depende:'',obs:'',em:''}:k==='cli'?{nome:'',dias_semana:[]}:k==='gru'?{nome:'',membros:''}:k==='rej'?{chave:'',decisao:'REJEITADO/SUCATA',obs:'',em:''}:{nf:'',obs:''});draw();msg('Alteração ainda não salva. Clique SALVAR REGRAS.',false)});
+    if(op==='del')L[k].splice(i,1);else L[k].push(k==='ped'?{pedido:'',decisao:'FATURAR HOJE',depende:'',obs:'',em:''}:k==='cli'?{nome:'',dias_semana:[]}:k==='gru'?{nome:'',membros:''}:k==='rej'?{chave:'',decisao:'REJEITADO/SUCATA',obs:'',em:''}:k==='tur'?{data:'',tDia:true,tNoite:true,obs:''}:{nf:'',obs:''});draw();msg('Alteração ainda não salva. Clique SALVAR REGRAS.',false)});
    area.querySelector('#rg-save').onclick=async()=>{harvest();let body;try{body={regras:doc(),versao:st.versao}}catch(e){return msg(e.message)}
     if(!confirm('Salvar as regras? O robô usa na próxima rodada.'))return;await call('/regras',body,'REGRAS SALVAS. Valem na próxima rodada do robô (02 / PUBLICAR).')};
    area.querySelector('#rg-tarugo').onsubmit=async e=>{e.preventDefault();const f=e.target.elements,n=v=>Number(String(v).replace(/\./g,'').replace(',','.'));
