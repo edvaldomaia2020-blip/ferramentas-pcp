@@ -21,6 +21,19 @@
  const wday=s=>new Date(s+'T12:00:00Z').getUTCDay();
  const fimMes=s=>{const t=new Date(s.slice(0,7)+'-01T12:00:00Z');t.setUTCMonth(t.getUTCMonth()+1);t.setUTCDate(0);return t.toISOString().slice(0,10)};
  const PADRAO={meta_kg:300000,ultimo_dia:'2026-12-18',ultimo_producao:'2026-12-16'}; // Edvaldo 11/12/2026: meta 300 t; fatura até 18/12; extrusão/pintura até 16/12
+ // Exclusões da projeção (decisões do Edvaldo no chat em 11/12/2026). Valem só para esta aba (não mexem na Carga vs Capacidade).
+ // onde: 'produzir' = sai da lista 3 · 'tudo' = sai das listas 2 e 3 (o já faturado real fica) · 'liberacao' = o pronto do cliente vai para AGUARDANDO LIBERAÇÃO COMERCIAL.
+ // Ferramenta sem cliente: o pedido inteiro que tem a ferramenta sai da produção. Cliente + ferramenta: só os kg daquela ferramenta.
+ const EXCLUSOES_PADRAO=[
+  {cliente:'VEPAN',onde:'liberacao',obs:'foi para aguardando liberação comercial'},
+  {ferramenta:'ETR-001',onde:'produzir',obs:'ferramenta quebrou: pedidos não serão feitos'},
+  {cliente:'ECOLOGICO',onde:'produzir',obs:'não tem mais nada para produzir'},
+  {cliente:'JIANPING',onde:'tudo',obs:'fica para o ano que vem'},
+  {cliente:'PRONTO ALUMINIO',ferramenta:'E90-053',onde:'produzir',obs:'não podemos contar com a ferramenta este ano'},
+  {cliente:'RODOWESSLER',onde:'produzir',obs:'não considerar este ano'},
+  {cliente:'NEO FORMAS',onde:'tudo',obs:'desconsiderar este ano'}];
+ const nmF=x=>up(x).replace(/[^A-Z0-9]/g,'');
+ const cliRegra=(r,c)=>!!r.cliente&&(mesmoNome(r.cliente,c)||nm(c).includes(nm(r.cliente)));
  const FILAS_PRONTO={'FATURAMENTO HOJE':'FATURAMENTO PREVISTO','EMBALADO':'EMBALADO EM ESTOQUE','EMBALAGEM':'FILA DE EMBALAGEM','PINTURA':'FILA DE PINTURA'};
  const notaNum=n=>{const m=String(n||'').match(/^(\d+)/);return m?Number(m[1]):NaN};
 
@@ -41,27 +54,33 @@
   // 11/12/2026 (Edvaldo: "por que não entrou o ainda a produzir de dezembro?"): a carteira de DEZEMBRO da Carga vs Capacidade
   // (a mesma da aba Ferramentas por prensa, já sem o que vai para janeiro) entra inteira; o que a Montar programação ainda não tem
   // vira linha de produção automática nos dias com capacidade até 16/12, na ordem de entrega do PCP.
-  const auto=programacaoCvC(d,ini,progSite);
+  const regras=exclusoes(d);
+  const auto=programacaoCvC(d,ini,progSite,regras);
   const manual={...D,inicio:ini,programacao:[...progSite,...auto.linhas],programacaoAnterior:D.programacao.filter(x=>x.dia<ini)};
   const input=P.daPublicacao(d,manual);let r=P.calcular(input),avisoPint=null;
   if(root.pinturaFila){try{const pf=root.pinturaFila.montar(d,input,r,manual);input.pintura={fim:pf.fim,porDia:pf.porDia};
    const tf=pf.tirar||{fila:{},embalagem:{}};input.filas=input.filas.map(f=>{const t=f.fila==='PINTURA'?tf.fila[f.cliente]:f.fila==='EMBALAGEM'&&f.pintado?tf.embalagem[f.cliente]:0;return t?{...f,kg:f.kg-t}:f}).filter(f=>f.kg>=1);
    r=P.calcular(input)}catch(e){avisoPint=e.message}}
-  return {input,r,manual,avisoPint,linhasProg:progSite.length,nSite:progSite.length,auto};
+  return {input,r,manual,avisoPint,linhasProg:progSite.length,nSite:progSite.length,auto,regras};
  }
 
  /* Linhas automáticas a partir da carteira de dezembro publicada (capacidade.ferramentas_mes.dez = carga até 16/12 da Carga vs Capacidade).
     Por pedido e prensa: kg de dezembro − kg já lançado na Montar programação de hoje em diante. Distribui pela capacidade do dia
     (cap_data da CvC, menos o que a Montar programação já usa no dia), na ordem de entrega do PCP. */
- function programacaoCvC(d,ini,progSite){
+ function exclusoes(d){const x=d._gestao?.projecaoMes?.exclusoes;return (Array.isArray(x)?x:EXCLUSOES_PADRAO).map((r,i)=>({...r,i,kg:0}))}
+ function programacaoCvC(d,ini,progSite,regras){
+  regras=regras||[];
   const cap=d.resumo_diario?.capacidade,dez=cap?.ferramentas_mes?.dez,cd=cap?.cap_data||{};
   if(!dez)return {linhas:[],kg:0,semCap:0,fonte:null};
   const site=new Map();for(const x of progSite){const k=String(x.pedido).trim(),o=site.get(k)||{P7:0,P4:0};o.P7+=num(x.p7);o.P4+=num(x.p4);site.set(k,o)}
   const usadoDia={P7:{},P4:{}};for(const x of progSite){const dt=String(x.dia);usadoDia.P7[dt]=(usadoDia.P7[dt]||0)+num(x.p7);usadoDia.P4[dt]=(usadoDia.P4[dt]||0)+num(x.p4)}
   const linhas=[];let kg=0,semCap=0;
+  // pedidos que têm ferramenta excluída (regra de ferramenta sem cliente): o pedido inteiro sai
+  const pedFerr=new Map();for(const pr of ['P7','P4'])for(const it of dez[pr]?.itens||[])for(const l of it.lista||[]){const k=String(l.pedido).trim();const s=pedFerr.get(k)||new Set();s.add(nmF(it.ferramenta));pedFerr.set(k,s)}
+  const regraDe=(it,l)=>regras.find(r=>(r.onde==='produzir'||r.onde==='tudo')&&(r.ferramenta?(r.cliente?cliRegra(r,l.cliente)&&nmF(r.ferramenta)===nmF(it.ferramenta):pedFerr.get(String(l.pedido).trim())?.has(nmF(r.ferramenta))):cliRegra(r,l.cliente)));
   for(const pr of ['P7','P4']){
    const ped=new Map();
-   for(const it of dez[pr]?.itens||[])for(const l of it.lista||[]){const k=String(l.pedido).trim();const o=ped.get(k)||{pedido:k,kg:0,ent:'9'};o.kg+=num(l.kg);const e=String(l.entrega_pcp||l.entrega||'9');if(e<o.ent)o.ent=e;ped.set(k,o)}
+   for(const it of dez[pr]?.itens||[])for(const l of it.lista||[]){const rg=regraDe(it,l);if(rg){rg.kg+=num(l.kg);continue}const k=String(l.pedido).trim();const o=ped.get(k)||{pedido:k,kg:0,ent:'9'};o.kg+=num(l.kg);const e=String(l.entrega_pcp||l.entrega||'9');if(e<o.ent)o.ent=e;ped.set(k,o)}
    const fila=[...ped.values()].map(o=>({...o,falta:o.kg-(site.get(o.pedido)?.[pr]||0)})).filter(o=>o.falta>=1).sort((a,b)=>a.ent<b.ent?-1:a.ent>b.ent?1:a.pedido.localeCompare(b.pedido));
    const dias=Object.keys(cd[pr]||{}).filter(dt=>dt>=ini&&num(cd[pr][dt])>0).sort();
    let i=0,livre=dias.length?num(cd[pr][dias[0]])-num(usadoDia[pr][dias[0]]):0;
@@ -103,6 +122,10 @@
   const itens=[],fora=[];
   const entra=(o,tipo)=>{
    // 11/12/2026: clientes da lista "retirados" da Prévia só saem da projeção se o Edvaldo marcar (regra dele: entra tudo menos estoque sem cliente)
+   const rg=pv.regras.find(r=>!r.ferramenta&&cliRegra(r,o.cliente)&&(r.onde==='tudo'||(r.onde==='produzir'&&tipo==='produzir')));
+   if(rg){rg.kg+=o.kg;return}
+   const rl=tipo==='pronto'&&pv.regras.find(r=>r.onde==='liberacao'&&cliRegra(r,o.cliente));
+   if(rl){if(!cfg.incluir_liberacao){rl.kg+=o.kg;return}rl.kg+=o.kg;itens.push({...o,tipo,data:ultimo,origem:o.origem+' → LIBERAÇÃO COMERCIAL',liberacao:true});return}
    const ret0=retirado(o.cliente);if(ret0&&cfg.respeitar_retirados){fora.push({...o,tipo,motivo:'RETIRADO DA PRÉVIA'});return}if(ret0)o={...o,retirado:true};
    let dt=o.faturaEm,motivo='';
    if(!dt||o.regra==='AGUARDA 100%'){fora.push({...o,tipo,motivo:o.regra==='AGUARDA 100%'?'AGUARDA FECHAR 100% DO PEDIDO':'SEM DATA NA PRÉVIA'});return}
@@ -119,7 +142,7 @@
   // AGUARDANDO LIBERAÇÃO COMERCIAL: já produzido, depende do comercial (entra no último dia se marcado)
   const lib=(d.quadros||[]).filter(q=>q.quadro==='AGUARDANDO LIBERAÇÃO COMERCIAL'&&num(q.kg)>0).map(q=>({cliente:q.cliente,kg:num(q.kg)}));
   const libKg=lib.reduce((s,x)=>s+x.kg,0);
-  if(cfg.incluir_liberacao)for(const x of lib)itens.push({cliente:x.cliente,pedido:'',kg:x.kg,origem:'AGUARDANDO LIBERAÇÃO COMERCIAL',tipo:'pronto',data:ultimo,ajuste:'DEPENDE DO COMERCIAL',liberacao:true});
+  if(cfg.incluir_liberacao)for(const x of lib)if(!pv.regras.some(r=>r.onde==='tudo'&&!r.ferramenta&&cliRegra(r,x.cliente)))itens.push({cliente:x.cliente,pedido:'',kg:x.kg,origem:'AGUARDANDO LIBERAÇÃO COMERCIAL',tipo:'pronto',data:ultimo,ajuste:'DEPENDE DO COMERCIAL',liberacao:true});
   const semCli=(d.quadros||[]).filter(q=>q.quadro==='ESTOQUE SEM CLIENTE').reduce((s,q)=>s+num(q.kg),0);
   for(const it of itens){const g=G.get(it.cliente);g[it.tipo]+=it.kg}
   for(const x of fora){G.get(x.cliente).fora+=x.kg}
@@ -144,6 +167,7 @@
    descontaDev:!!cfg.descontar_devolucoes,devolucoesKg:devol.reduce((s,n)=>s+num(n.kg),0),cancelamentosKg:cancel.reduce((s,n)=>s+num(n.kg),0),devolucoes:devol,cancelamentos:cancel,
    ultimaNF,exportado:m.exportado_em||'',dias,itens,fora,foraKg:fora.reduce((s,x)=>s+x.kg,0),naoProgramadoKg:naoProg,
    clientes:G.lista.filter(g=>Math.abs(g.fat)+g.pronto+g.produzir+g.fora>0.5).map(g=>({cliente:g.nome,fat:g.fat,pronto:g.pronto,produzir:g.produzir,total:g.fat+g.pronto+g.produzir,fora:g.fora,dev:g.dev})).sort((a,b)=>b.total-a.total),
+   regras:pv.regras,libKg:libKg+pv.regras.filter(r=>r.onde==='liberacao').reduce((s,r)=>s+r.kg,0),
    retirados:ret,retiradosKg:itens.filter(x=>x.retirado).reduce((s,x)=>s+x.kg,0),respeitaRet:!!cfg.respeitar_retirados,
    notasLista:[...notas,...cancel,...(cfg.descontar_devolucoes?devol:[])].filter(n=>String(n.data).slice(0,10)<hoje),
    cvc,avisos,linhasProg:pv.linhasProg,autoKg:pv.auto.kg,autoFonte:pv.auto.fonte,notas:notas.length};
@@ -155,8 +179,13 @@
   if(!Number.isFinite(meta)||meta<=0||meta>5e6)throw Error('Meta inválida: informe em toneladas, maior que zero.');
   const t=new Date(ult+'T12:00:00Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(ult)||Number.isNaN(+t)||t.toISOString().slice(0,10)!==ult)throw Error('Último dia de faturamento inválido.');
   const ant=next._gestao.projecaoMes||{};
-  next._gestao.projecaoMes={meta_kg:Math.round(meta),ultimo_dia:ult,ultimo_producao:ant.ultimo_producao||PADRAO.ultimo_producao,descontar_devolucoes:body.descontar_devolucoes===true,respeitar_retirados:body.respeitar_retirados===true,incluir_liberacao:body.incluir_liberacao!==false,em:new Date().toISOString()};
-  return 'Projeção do mês: meta '+Math.round(meta/1000)+' t · fatura até '+ult.slice(8,10)+'/'+ult.slice(5,7)+(body.descontar_devolucoes===true?' · desconta devoluções':'')+(body.incluir_liberacao===false?' · sem aguardando liberação':'')+(body.respeitar_retirados===true?' · sem os clientes retirados da Prévia':'');
+  let exc=ant.exclusoes;
+  if(body.exclusoes!==undefined){if(!Array.isArray(body.exclusoes)||body.exclusoes.length>200)throw Error('Lista de exclusões inválida.');
+   exc=body.exclusoes.map((r,i)=>{const o={cliente:String(r.cliente||'').trim().toLocaleUpperCase('pt-BR'),ferramenta:String(r.ferramenta||'').trim().toLocaleUpperCase('pt-BR'),onde:String(r.onde||''),obs:String(r.obs||'').trim()};
+    if(!o.cliente&&!o.ferramenta)throw Error('Exclusão '+(i+1)+': informe o cliente ou a ferramenta.');if(!['produzir','tudo','liberacao'].includes(o.onde))throw Error('Exclusão '+(i+1)+': escolha onde vale.');
+    if(o.onde==='liberacao'&&!o.cliente)throw Error('Exclusão '+(i+1)+': liberação comercial precisa do cliente.');if(!o.cliente)delete o.cliente;if(!o.ferramenta)delete o.ferramenta;return o})}
+  next._gestao.projecaoMes={meta_kg:Math.round(meta),ultimo_dia:ult,ultimo_producao:ant.ultimo_producao||PADRAO.ultimo_producao,descontar_devolucoes:body.descontar_devolucoes===true,respeitar_retirados:body.respeitar_retirados===true,incluir_liberacao:body.incluir_liberacao!==false,...(exc?{exclusoes:exc}:{}),em:new Date().toISOString()};
+  return 'Projeção do mês: meta '+Math.round(meta/1000)+' t · fatura até '+ult.slice(8,10)+'/'+ult.slice(5,7)+(body.descontar_devolucoes===true?' · desconta devoluções':'')+(body.incluir_liberacao===false?' · sem aguardando liberação':'')+(body.respeitar_retirados===true?' · sem os clientes retirados da Prévia':'')+(body.exclusoes!==undefined?' · '+exc.length+' exclusões':'');
  }
 
  /* ---------- tela ---------- */
@@ -171,7 +200,7 @@
 .pjm table{border-collapse:collapse;width:100%;font-size:12px}.pjm th{background:var(--bg);color:var(--sub);font-size:11px;text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}.pjm td{padding:5px 8px;border-bottom:1px solid #EEF1F5;font-variant-numeric:tabular-nums}.pjm td.n,.pjm th.n{text-align:right}.pjm tfoot td{font-weight:700;background:var(--bg)}.pjm .tw{overflow-x:auto}
 .pjm .av{padding:7px 10px;background:#FFF4E0;border-left:4px solid #B7791F;border-radius:4px;font-size:12px}.pjm .note{font-size:12px;color:var(--sub);line-height:1.5}.pjm details>summary{cursor:pointer;font-weight:700;font-size:13px;padding:4px 0}
 .pjm form.cfg{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end}.pjm form.cfg label{display:flex;flex-direction:column;font-size:11px;color:var(--sub);gap:3px}.pjm form.cfg label.ck{flex-direction:row;align-items:center;gap:6px;font-size:12px;color:var(--ink)}.pjm form.cfg input[type=number],.pjm form.cfg input[type=date]{font:inherit;padding:5px 7px;border:1px solid #B8C4D3;border-radius:4px;width:130px}.pjm form.cfg button{font:inherit;font-weight:700;padding:7px 14px;border-radius:4px;border:0;background:#0F766E;color:#fff;cursor:pointer}
-.pjm details.lst{border-left:6px solid var(--c);padding:0}.pjm details.lst>summary{padding:10px 12px;font-size:14px;list-style-position:inside}.pjm details.lst>summary span{display:block;font-weight:400;font-size:12px;color:var(--sub);margin:2px 0 0 18px}.pjm details.lst[open]>summary{border-bottom:1px solid var(--line)}.pjm details.lst>.tw,.pjm details.lst>.note{margin:8px 12px}.pjm .rs{color:#8A5300}.pjm .pill.rs{background:#FFF1D6;color:#8A5300}.pjm tr.rsv td{background:#FFFAF0}.pjm .pill{display:inline-block;font-size:10px;font-weight:700;padding:1px 6px;border-radius:3px;background:#EEF1F5;color:var(--sub)}`;
+.pjm details.lst{border-left:6px solid var(--c);padding:0}.pjm details.lst>summary{padding:10px 12px;font-size:14px;list-style-position:inside}.pjm details.lst>summary span{display:block;font-weight:400;font-size:12px;color:var(--sub);margin:2px 0 0 18px}.pjm details.lst[open]>summary{border-bottom:1px solid var(--line)}.pjm details.lst>.tw,.pjm details.lst>.note{margin:8px 12px}.pjm .rs{color:#8A5300}.pjm .pill.rs{background:#FFF1D6;color:#8A5300}.pjm tr.rsv td{background:#FFFAF0}.pjm button.pj-del{border:1px solid #E3B4AF;background:#fff;color:#B42318;border-radius:3px;cursor:pointer;padding:0 6px}.pjm form.cfg input:not([type]),.pjm form.cfg select{font:inherit;padding:5px 7px;border:1px solid #B8C4D3;border-radius:4px}.pjm .pill{display:inline-block;font-size:10px;font-weight:700;padding:1px 6px;border-radius:3px;background:#EEF1F5;color:var(--sub)}`;
  let estilo=false;
  function render(host,ctx,u){
   const {esc,save}=u,d=ctx.data,owner=ctx.owner;
@@ -218,10 +247,19 @@
    +tab(['Cliente','Pedido','Onde está','Fatura','kg'],andam.map(x=>'<tr'+(x.lib?' class="rsv"':'')+'><td>'+esc(x.cliente)+(x.ret?' <span class="pill">RETIRADO DA PRÉVIA</span>':'')+'</td><td>'+esc(x.pedido)+'</td><td>'+esc([...x.origens].join(' + '))+(x.lib?' <span class="pill rs">RESSALVA: depende do comercial liberar</span>':'')+'</td><td>'+esc(x.lib?'até '+br(p.ultimo):datasTxt(x.fat))+'</td><td class="n">'+k(x.kg)+'</td></tr>'),'<tfoot><tr><td>TOTAL</td><td></td><td></td><td></td><td class="n">'+k(p.prontoKg)+'</td></tr></tfoot>')
    +foraDe('pronto')+'</details>';
   // 3) FALTA PRODUZIR PRA FATURAR
-  const prod=pedAg(p.itens.filter(x=>x.tipo==='produzir'));
-  h+='<details class="box lst" style="--c:var(--prd)"><summary>3 · FALTA PRODUZIR PRA FATURAR — '+t(p.produzirKg)+' <span>pedidos da carteira de dezembro, produzidos até '+esc(br(p.ultProd))+'</span></summary>'
-   +tab(['Cliente','Pedido','Produz','Fatura','kg'],prod.map(x=>'<tr><td>'+esc(x.cliente)+(x.ret?' <span class="pill">RETIRADO DA PRÉVIA</span>':'')+'</td><td>'+esc(x.pedido)+'</td><td>'+esc(datasTxt(x.datas))+'</td><td>'+esc(datasTxt(x.fat))+'</td><td class="n">'+k(x.kg)+'</td></tr>'),'<tfoot><tr><td>TOTAL</td><td></td><td></td><td></td><td class="n">'+k(p.produzirKg)+'</td></tr></tfoot>')
+  // 11/12/2026 (Edvaldo): lista 3 com UMA linha por cliente, somando os pedidos
+  const prodCli=new Map();for(const x of p.itens.filter(x=>x.tipo==='produzir'&&x.kg>=0.5)){const key=nm(x.cliente);const o=prodCli.get(key)||{cliente:x.cliente,kg:0,ped:new Map(),datas:new Set(),fat:new Set(),ret:false};
+   o.kg+=x.kg;o.ped.set(x.pedido,(o.ped.get(x.pedido)||0)+x.kg);if(x.prod)o.datas.add(x.prod);if(x.data)o.fat.add(x.data);if(x.retirado)o.ret=true;prodCli.set(key,o)}
+  const prod=[...prodCli.values()].sort((a,b)=>b.kg-a.kg);
+  h+='<details class="box lst" style="--c:var(--prd)"><summary>3 · FALTA PRODUZIR PRA FATURAR — '+t(p.produzirKg)+' <span>pedidos da carteira de dezembro, produzidos até '+esc(br(p.ultProd))+' · '+prod.length+' clientes</span></summary>'
+   +tab(['Cliente','Pedidos','Produz','Fatura','kg'],prod.map(x=>'<tr><td>'+esc(x.cliente)+(x.ret?' <span class="pill">RETIRADO DA PRÉVIA</span>':'')+'</td><td class="note">'+esc([...x.ped].map(([pd,kg])=>pd+' ('+k(kg)+')').join(', '))+'</td><td>'+esc(datasTxt(x.datas))+'</td><td>'+esc(datasTxt(x.fat))+'</td><td class="n"><b>'+k(x.kg)+'</b></td></tr>'),'<tfoot><tr><td>TOTAL</td><td></td><td></td><td></td><td class="n">'+k(p.produzirKg)+'</td></tr></tfoot>')
    +foraDe('produzir')+'</details>';
+  // exclusões da projeção (decisões do PCP), editáveis no site
+  const ONDE={produzir:'Só falta produzir (lista 3)',tudo:'Tudo (listas 2 e 3)',liberacao:'Pronto vai p/ liberação comercial'};
+  const totExc=p.regras.filter(r=>r.onde!=='liberacao').reduce((s,r)=>s+r.kg,0);
+  h+='<details class="box"><summary>EXCLUSÕES DA PROJEÇÃO — '+p.regras.length+' decisões · tiram '+t(totExc)+'</summary><p class="note">Valem só para esta aba (não mexem na Carga vs Capacidade nem na Prévia). O já faturado real nunca sai.</p>'
+   +tab(['Cliente','Ferramenta','Onde vale','Motivo','kg afetado',''],p.regras.map((r,i)=>'<tr><td>'+esc(r.cliente||'(todos)')+'</td><td>'+esc(r.ferramenta||'')+(r.ferramenta&&!r.cliente?' <span class="pill">pedido inteiro</span>':'')+'</td><td>'+esc(ONDE[r.onde]||r.onde)+'</td><td>'+esc(r.obs||'')+'</td><td class="n">'+k(r.kg)+'</td><td>'+(owner?'<button type="button" class="pj-del" data-i="'+i+'" title="Tirar esta exclusão">✕</button>':'')+'</td></tr>'))
+   +(owner?'<form class="cfg" id="pj-exc" style="margin:8px 12px"><label>Cliente<input name="cliente" placeholder="ex.: NEO FORMAS"></label><label>Ferramenta<input name="ferramenta" placeholder="ex.: ETR-001"></label><label>Onde vale<select name="onde"><option value="produzir">Só falta produzir (lista 3)</option><option value="tudo">Tudo (listas 2 e 3)</option><option value="liberacao">Pronto vai p/ liberação comercial</option></select></label><label>Motivo<input name="obs"></label><button>INCLUIR E PUBLICAR</button></form>':'')+'</details>';
   // configuração
   if(owner){
    h+='<div class="box"><h3>META E PARÂMETROS</h3><form class="cfg" id="pj-cfg"><label>Meta do mês (t)<input type="number" name="meta" min="1" step="0.1" value="'+(p.meta/1000)+'" required></label><label>Fatura até<input type="date" name="ultimo" value="'+esc(p.ultimo)+'" required></label><label class="ck"><input type="checkbox" name="lib"'+(p.incluirLib?' checked':'')+'>Contar AGUARDANDO LIBERAÇÃO COMERCIAL</label><label class="ck"><input type="checkbox" name="ret"'+(p.respeitaRet?' checked':'')+'>Tirar os clientes retirados da Prévia</label><label class="ck"><input type="checkbox" name="dev"'+(p.descontaDev?' checked':'')+'>Descontar devoluções</label><button>SALVAR E PUBLICAR</button></form><p class="note">Vale para todos que consultam a Central. Não altera NF, carteira nem programação.</p></div>';
@@ -233,6 +271,10 @@
   host.querySelectorAll('[data-pj-dia]').forEach(el=>{const x=p.dias[Number(el.dataset.pjDia)];
    el.addEventListener('mousemove',e=>{tip.innerHTML='<b>'+esc(wd(x.data))+'</b><br>'+(x.real?'Faturado: '+k(x.real)+' kg<br>':'')+(x.pronto?'Em andamento: '+k(x.pronto)+' kg<br>':'')+(x.produzir?'Falta produzir: '+k(x.produzir)+' kg<br>':'')+'Acumulado: '+k(x.acumulado)+' kg ('+pct(x.acumulado)+')';tip.style.display='block';tip.style.left=Math.min(e.clientX+14,innerWidth-230)+'px';tip.style.top=(e.clientY+14)+'px'});
    el.addEventListener('mouseleave',()=>{tip.style.display='none'})});
+  const lista=()=>p.regras.map(r=>({cliente:r.cliente,ferramenta:r.ferramenta,onde:r.onde,obs:r.obs}));
+  const salvarExc=(exclusoes,txt)=>save({action:'projecao_mes',meta_kg:p.meta,ultimo_dia:p.ultimo,incluir_liberacao:p.incluirLib,respeitar_retirados:p.respeitaRet,descontar_devolucoes:p.descontaDev,exclusoes,obs:txt});
+  host.querySelectorAll('.pj-del').forEach(b=>b.onclick=()=>{const l=lista(),r=l[Number(b.dataset.i)];if(!confirm('Tirar a exclusão de '+(r.cliente||r.ferramenta)+'? Volta a contar na projeção.'))return;l.splice(Number(b.dataset.i),1);salvarExc(l,'tirou exclusão '+(r.cliente||'')+' '+(r.ferramenta||''))});
+  const fx=host.querySelector('#pj-exc');if(fx)fx.onsubmit=e=>{e.preventDefault();const v=Object.fromEntries(new FormData(fx));if(!v.cliente.trim()&&!v.ferramenta.trim()){alert('Informe o cliente ou a ferramenta.');return}salvarExc([...lista(),v],'incluiu exclusão '+v.cliente+' '+v.ferramenta)};
   const f=host.querySelector('#pj-cfg');
   if(f)f.onsubmit=e=>{e.preventDefault();const meta=Number(String(f.elements.meta.value).replace(',','.'))*1000;
    save({action:'projecao_mes',meta_kg:meta,ultimo_dia:f.elements.ultimo.value,incluir_liberacao:f.elements.lib.checked,respeitar_retirados:f.elements.ret.checked,descontar_devolucoes:f.elements.dev.checked,obs:'ajuste na tela Projeção do mês'})};
