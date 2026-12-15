@@ -23,7 +23,7 @@
 
  /* aloca a fila (lista de kg) nos dias com capacidade, em ordem; devolve [kg que coube por item, último dia] */
  function alocar(dias,cap,uso,fila){
-  const livres=dias.filter(x=>cap[x]>0).map(x=>[x,cap[x]]);let i=0,ultimo=null;const coube=[];
+  const livres=dias.filter(x=>cap[x]-(uso[x]||0)>1e-6).map(x=>[x,cap[x]-(uso[x]||0)]);let i=0,ultimo=null;const coube=[];   // 15/12: desconta o já alocado (2ª passada)
   for(const kg of fila){let resto=kg;
    while(resto>1e-6&&i<livres.length){const usa=Math.min(resto,livres[i][1]);resto-=usa;livres[i][1]-=usa;ultimo=livres[i][0];uso[livres[i][0]]=(uso[livres[i][0]]||0)+usa;if(livres[i][1]<=1e-6)i++}
    coube.push(kg-resto)}
@@ -79,10 +79,16 @@
   // 2) extrusão: carga da prensa sem o saldo de pintura que foi para janeiro
   const janExt=[];
   for(const k of ['P7','P4']){const sel=ordenar(itens.filter(x=>x.prensa===k),ordem),fila=sel.map(x=>x.pintura?(x.kg_ano??x.kg):x.kg);
-   const [cb,ult]=alocar(dias,E.cap_dia[k],uso[k],fila);
+   let [cb,ult]=alocar(dias,E.cap_dia[k],uso[k],fila);
    sel.forEach((x,i)=>{x.kg_dez=cb[i];coluna(k,x.entrega).linhas[k].entrega+=fila[i];if(fila[i]-cb[i]>0.01)janExt.push({pedido:x.pedido,ferramenta:x.ferramenta,prensa:k,kg:r2(fila[i]-cb[i]),entrega:x.entrega||null})});
-   const tot=fila.reduce((s,v)=>s+v,0),sc=cb.reduce((s,v)=>s+v,0);
-   linhas[k]={carga:r2(tot),carteira:r2(sel.reduce((s,x)=>s+x.kg,0)),cabe:r2(sc),nao_cabe:r2(tot-sc),adiado_pintura:r2(adiado[k]),fim_previsto:ult,
+   // 15/12/2026 (Edvaldo, "Extrudar agora, pintar em janeiro"): pintado sem lugar na pintura usa a SOBRA da prensa, por entrega
+   const sel2=sel.filter(x=>x.pintura&&x.kg-(x.kg_ano??x.kg)>0.01),fila2=sel2.map(x=>x.kg-(x.kg_ano??x.kg));
+   const [cb2,ult2]=alocar(dias,E.cap_dia[k],uso[k],fila2);let antec=0;
+   sel2.forEach((x,i)=>{const c=cb2[i];x.kg_antec=c;x.kg_dez=(x.kg_dez||0)+c;antec+=c;
+    if(c>0.01){coluna(k,x.entrega).linhas[k].entrega+=c;const j=janPint.find(j=>j.pedido===x.pedido&&j.ferramenta===x.ferramenta&&j.prensa===k&&!('extrudado_dez' in j));if(j)j.extrudado_dez=r2(c)}});
+   if(ult2&&(!ult||ult2>ult))ult=ult2;
+   const tot=fila.reduce((s,v)=>s+v,0)+antec,sc=cb.reduce((s,v)=>s+v,0)+cb2.reduce((s,v)=>s+v,0);
+   linhas[k]={carga:r2(tot),carteira:r2(sel.reduce((s,x)=>s+x.kg,0)),cabe:r2(sc),nao_cabe:r2(tot-sc),adiado_pintura:r2(adiado[k]),extrusao_antecipada:r2(antec),fim_previsto:ult,
     itens:sel.length,pedidos:new Set(sel.map(x=>x.pedido)).size,atrasado:r2(sel.filter(x=>x.entrega&&x.entrega<base).reduce((s,x)=>s+x.kg,0))}}
   for(const k of K){const L0=cap0.linhas?.[k]||{},novo={...L0,...linhas[k],reserva_janeiro:r2(reserva[k])};
    if(L0.congelado){const calc={};for(const f of ['cap','carga','cabe','nao_cabe','adiado_pintura'])if(f in novo)calc[f]=f==='cap'?(L0.calculado?.cap??L0.cap):novo[f];
@@ -121,14 +127,15 @@
   const J=E.janeiro,ini=J.inicio,dias=J.dias,smin=J.semanas_min||4,smax=J.semanas_max||8;
   const capd=Object.fromEntries(K.map(k=>[k,Object.fromEntries(dias.map(x=>[x,J.cap_dia[k]]))])),uso=Object.fromEntries(K.map(k=>[k,{}]));
   let fila=[];
-  for(const x of pint){const kg=x.kg-(x.kg_ano??x.kg);if(kg>0.01)fila.push({prensa:x.prensa,pintura:true,kg,entrega:x.entrega,pedido:x.pedido})}
+  for(const x of pint){const kg=x.kg-(x.kg_ano??x.kg);if(kg>0.01)fila.push({prensa:x.prensa,pintura:true,kg,entrega:x.entrega,pedido:x.pedido,antec:x.kg_antec||0})}
   for(const x of janExt)fila.push({prensa:x.prensa,pintura:false,kg:x.kg,entrega:x.entrega,pedido:x.pedido});
   for(const x of itensRes)fila.push({prensa:x.prensa,pintura:x.pintura,kg:x.kg,entrega:x.entrega,pedido:x.pedido});
   fila=ordenar(fila,ordem);
   const pf=fila.filter(x=>x.pintura),[cp,up_]=alocar(dias,capd.Pintura,uso.Pintura,pf.map(x=>x.kg));pf.forEach((x,i)=>x.kg_jan=cp[i]);
   const soma=a=>a.reduce((s,v)=>s+v,0),linhas={Pintura:{carga:r2(soma(pf.map(x=>x.kg))),cabe:r2(soma(cp)),depois:r2(soma(pf.map(x=>x.kg))-soma(cp)),fim_previsto:up_}};
-  for(const k of ['P7','P4']){const sel=fila.filter(x=>x.prensa===k),kgs=sel.map(x=>x.pintura?(x.kg_jan??x.kg):x.kg),[cb,ul]=alocar(dias,capd[k],uso[k],kgs);
-   linhas[k]={carga:r2(soma(sel.map(x=>x.kg))),cabe:r2(soma(cb)),depois:r2(soma(sel.map(x=>x.kg))-soma(cb)),fim_previsto:ul}}
+  for(const k of ['P7','P4']){const sel=fila.filter(x=>x.prensa===k),kgs=sel.map(x=>x.pintura?Math.max(0,(x.kg_jan??x.kg)-(x.antec||0)):x.kg),[cb,ul]=alocar(dias,capd[k],uso[k],kgs);
+   const tk=soma(sel.map(x=>x.kg-(x.antec||0)));   // 15/12: o extrudado em dezembro a prensa de janeiro não extruda de novo
+   linhas[k]={carga:r2(tk),cabe:r2(soma(cb)),depois:r2(tk-soma(cb)),fim_previsto:ul}}
   const usados=K.flatMap(k=>Object.keys(uso[k])).sort(),ultUso=usados.length?usados[usados.length-1]:ini;
   const n=Math.max(smin,Math.floor((Date.parse(ultUso)-Date.parse(ini))/864e5/7)+1),semanas=[];
   for(let w=0;w<Math.min(n,smax);w++){const seg=maisDias(ini,7*w),sex=maisDias(seg,4),du=dias.filter(x=>x>=seg&&x<=sex);
@@ -136,7 +143,7 @@
    semanas.push({id:'S'+String(semanaIso(seg)).padStart(2,'0'),ini:seg,fim:maisDias(seg,6),rotulo:rot,linhas:Object.fromEntries(K.map(k=>[k,{cap:r2(du.reduce((s,x)=>s+capd[k][x],0)),carga:r2(Object.entries(uso[k]).filter(([x])=>x>=seg&&x<=sex).reduce((s,[,v])=>s+v,0)),entrega:0,dias:du.length}]))})}
   for(const x of fila){const ks=[...(x.prensa==='P7'||x.prensa==='P4'?[x.prensa]:[]),...(x.pintura?['Pintura']:[])];let alvo=semanas[0];
    if(x.entrega&&x.entrega>=ini){alvo=semanas[semanas.length-1];for(const s of semanas)if(x.entrega<=s.fim){alvo=s;break}}
-   for(const k of ks)alvo.linhas[k].entrega+=x.kg}
+   for(const k of ks)alvo.linhas[k].entrega+=x.kg-(k!=='Pintura'?(x.antec||0):0)}
   for(const k of K){let ea=0,pa=0;for(const s of semanas){const v=s.linhas[k];ea+=v.entrega;pa+=v.carga;v.entrega=r2(v.entrega);v.saldo=r2(v.cap-v.carga);v.atraso=r2(Math.max(0,ea-pa))}
    linhas[k].cap=r2(semanas.reduce((s,x)=>s+x.linhas[k].cap,0));linhas[k].cap_dia=r2(J.cap_dia[k])}
   return {inicio:ini,semanas,linhas,fim_horizonte:semanas.length?semanas[semanas.length-1].fim:ini};
@@ -146,7 +153,7 @@
   const sai=new Map();for(const r of ativos)sai.set(r.ri,{dez:0,jan:0,kg:r.kg,motivos:[]});
   const mot=(ri,m)=>{const v=sai.get(ri);if(v&&!v.motivos.includes(m))v.motivos.push(m)};
   for(const x of itens){if(!sai.has(x._ri))continue;let dez;
-   if(x.prensa==='P7'||x.prensa==='P4'){dez=x.kg_dez??0;const ef=x.pintura?(x.kg_ano??x.kg):x.kg;if(x.pintura&&x.kg-ef>0.01)mot(x._ri,'pintura cheia');if(ef-dez>0.01)mot(x._ri,'sem capacidade na '+x.prensa)}
+   if(x.prensa==='P7'||x.prensa==='P4'){dez=x.kg_dez??0;const ef=x.pintura?(x.kg_ano??x.kg):x.kg;if(x.pintura&&x.kg-ef>0.01)mot(x._ri,'pintura cheia');if((x.kg_antec||0)>0.01)mot(x._ri,'extruda em dezembro, pinta em janeiro');if(ef-(dez-(x.kg_antec||0))>0.01)mot(x._ri,'sem capacidade na '+x.prensa)}
    else{dez=x.pintura?(x.kg_ano??x.kg):x.kg;if(x.kg-dez>0.01)mot(x._ri,'pintura cheia')}
    sai.get(x._ri).dez+=dez}
   for(const x of itensRes){if(x.limite_dezembro)mot(x._ri,'limite de dezembro '+x.limite_dezembro);else mot(x._ri,'entrega '+(x.entrega?x.entrega.slice(5,7)+'/'+x.entrega.slice(0,4):'2027'))}
