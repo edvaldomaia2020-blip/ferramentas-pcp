@@ -103,6 +103,8 @@
    if(!window.projecaoMes)throw Error('Tela da projeção do mês não carregou.');next._gestao??={};body={...body,obs:window.projecaoMes.aplicar(next,body)+' · '+body.obs};
   }else if(body.action==='prensa_ferramenta'){
     if(!window.prensaTroca)throw Error('Troca de prensa não carregou.');body={...body,obs:window.prensaTroca.aplicar(next,body)+' · '+body.obs};
+   }else if(body.action==='desconsiderar_lote'){
+    if(!window.itemDesconsiderar)throw Error('Desconsiderar item não carregou.');const at=new Date().toISOString();extra=window.itemDesconsiderar.aplicarLote(next,body).map(x=>({at,action:'desconsiderar_item',reason:x+' · '+body.obs}));
    }else if(body.action==='desconsiderar_item'){
     if(!window.itemDesconsiderar)throw Error('Desconsiderar item não carregou.');body={...body,obs:window.itemDesconsiderar.aplicar(next,body)+' · '+body.obs};
    }else if(body.action!=='confirmar_publicacao')throw Error('Ação inválida.');

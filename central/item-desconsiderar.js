@@ -1,16 +1,16 @@
-/* DESCONSIDERAR ITEM na aba FERRAMENTAS POR PRENSA (pedido do Edvaldo, 15/12/2026).
-   - Cada linha da lista (ferramenta × pedido) ganha, só para o dono, o botão "Desconsiderar". Ele escolhe o motivo numa lista
-     fixa (MOTIVOS) e confirma; o item desconsiderado pode ser reconsiderado (volta para a carga).
-   - O clique sobe do iframe (sandbox, sem <form>) por postMessage {type:'item-desconsiderar', ferramenta, pedido, motivo}
-     ('' = reconsiderar). Esta página valida e publica como ação da Central (desconsiderar_item).
+/* DESCONSIDERAR ITENS na aba FERRAMENTAS POR PRENSA (pedidos do Edvaldo, 15/12/2026).
+   - Cada linha da lista (ferramenta × pedido) tem, só para o dono, a lista "Desconsiderar…" com os motivos (MOTIVOS).
+     Escolher o motivo só MARCA o item (rascunho na tela, linha amarela); dá para marcar vários, desfazer cada um ou DESCARTAR tudo.
+     15/12 tarde (Edvaldo): "preciso desconsiderar vários itens e só depois salvar; pedir senha em todo item é complexo".
+   - Barra fixa embaixo: "N alterações · SALVAR · DESCARTAR". SALVAR grava TUDO numa publicação só (ação desconsiderar_lote,
+     cada item vira uma linha no histórico) e dispara UM recálculo, sem pedir senha (pedido dele; o recálculo só traz o ajuste
+     online, lê o Acesys pelo banco em modo leitura, recalcula e publica: botão 2, ~1 min).
+   - Reconsiderar (no quadro "Itens desconsiderados" ou na linha ainda não recalculada) também entra no rascunho.
+   - O rascunho fica na página principal (sobrevive à recarga do painel quando sai publicação nova) até salvar ou descartar.
    - Gravado em _gestao.itensDesconsiderados: {'FERRAMENTA|PEDIDO': {ferramenta, pedido, cliente, prensa, kg, motivo, em}}.
-     kg/prensa/cliente são só referência do momento; quem tira da carga é o PC.
-   - O PC traz pela sincronização e conciliacao/ppcp_web.py zera o saldo a produzir das linhas desse item (todos os itens do
-     pedido com essa ferramenta) antes de montar a Carga vs Capacidade, as somas P7/P4/pintura e as listas por prensa.
-     O resultado volta na publicação em resumo_diario.capacidade.desconsiderados (kg que saiu de cada prensa e da pintura).
-   - Depois de gravar, a Central pede a senha e dispara o recálculo pelo botão 2 (leitura do Acesys pelo banco, ~1 min).
-     Sem o atualizador (fora do computador PCP), vale na próxima atualização.
-   - O quadro "Itens desconsiderados" (aba Ferramentas e topo da Carga vs Capacidade) mostra a situação de cada um. */
+   - O PC traz pela sincronização e conciliacao/ppcp_web.py zera o saldo a produzir das linhas desse item antes de montar a
+     Carga vs Capacidade, as somas P7/P4/pintura e as listas por prensa; devolve resumo_diario.capacidade.desconsiderados.
+     Sem o atualizador (fora do computador PCP), vale na próxima atualização. */
 (()=>{
  'use strict';
  const MOTIVOS=['FERRAMENTA EM TESTE','SALDO CANCELADO','SALDO RESIDUAL','FERRAMENTA EM FABRICAÇÃO','BLOQUEIO COMERCIAL'];
@@ -44,6 +44,15 @@
   return 'Desconsiderado '+v.ferramenta+' · pedido '+p+(v.cliente?' · '+v.cliente:'')+(v.kg?' · '+Math.round(v.kg).toLocaleString('pt-BR')+' kg':'')+' · motivo: '+motivo;
  }
 
+ /* Várias marcações de uma vez (SALVAR da barra): aplicadas em ordem com a mesma validação; se uma falhar, nada é salvo.
+    Devolve um texto por item (cada um vira uma linha do histórico). */
+ function aplicarLote(next,body){
+  const ops=Array.isArray(body.ops)?body.ops:[];
+  if(!ops.length)throw Error('Nenhum item marcado para salvar.');
+  if(ops.length>MAX)throw Error('Itens demais numa gravação (máximo '+MAX+').');
+  return ops.map((op,i)=>{try{return aplicar(next,{ferramenta:op?.ferramenta,pedido:op?.pedido,motivo:op?.motivo})}catch(e){throw Error('Item '+(i+1)+' ('+nome(op?.ferramenta)+' · '+ped(op?.pedido)+'): '+e.message)}});
+ }
+
  /* Quadro + botões dentro da cópia exibida (a publicação gravada não muda). */
  const CSS=`<style>
 .dsc-box{font-family:"Segoe UI",Calibri,Arial,sans-serif;color:#1B2430;border:1px solid #D5DBE3;border-left:5px solid #6B7280;border-radius:6px;background:#F7F8FA;padding:10px 14px;margin:8px 0 12px;display:flex;flex-direction:column;gap:8px;font-size:14px}
@@ -61,11 +70,19 @@
 .dsc-bt{display:none;font:inherit;font-size:12px;font-weight:700;padding:4px 9px;border-radius:4px;border:1px solid #6B7280;background:#fff;color:#374151;cursor:pointer;margin-left:6px}
 .dsc-bt:hover{background:#EEF0F3}.dsc-bt.volta{border-color:#1E7B34;color:#1E7B34}.dsc-bt.ir{border-color:#0F766E;color:#0F766E}
 html.pf-dono .dsc-bt{display:inline-block}
+.dsc-sel{display:none;font:inherit;font-size:12px;padding:3px 4px;border:1px solid #9AA3AF;border-radius:4px;background:#fff;color:#374151;margin-left:4px;max-width:190px}
+html.pf-dono .dsc-sel{display:inline-block}
+tr.dsc-mark td{background:#FFF4CC!important}
+.dsc-tag.mk{background:#FFE08A;color:#7A4A00}
+#dsc-bar{position:fixed;left:0;right:0;bottom:0;z-index:50;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;padding:10px 18px;background:#1B2430;color:#fff;font-family:"Segoe UI",Calibri,Arial,sans-serif;font-size:15px;box-shadow:0 -4px 16px #0004}
+#dsc-bar[hidden]{display:none}#dsc-bar b{font-size:17px;color:#FFD400}#dsc-bar span{color:#D5DBE3}
+#dsc-bar .dsc-bar-msg{flex:1;font-weight:700;color:#9FE3B0}#dsc-bar .dsc-bar-msg.err{color:#FFB4A8}
+#dsc-bar button{font:inherit;font-size:15px;font-weight:800;padding:8px 18px;border-radius:6px;cursor:pointer;border:1px solid #fff;background:transparent;color:#fff}
+#dsc-bar .dsc-salvar{background:#1E7B34;border-color:#1E7B34}#dsc-bar button:disabled{opacity:.5;cursor:wait}
 table.pf-tb .dsc-bt{font-size:11px!important;padding:3px 7px!important;min-height:0!important;min-width:0!important;line-height:1.2!important;margin-left:4px}
 tr.dsc-pend td{background:#F3F4F6!important;color:#8A94A3!important;text-decoration:line-through;text-decoration-color:#B42318}
 tr.dsc-pend td.pf-obs,tr.dsc-pend td.pf-ac{text-decoration:none}
 .dsc-tag{display:inline-block;margin:1px 4px 1px 0;font-size:12px;font-weight:700;padding:2px 8px;border-radius:10px;background:#FDECEA;color:#B42318;text-decoration:none}
-tr.dsc-form td{background:#FFFBEF!important;border-left:4px solid #C98A00}
 .dsc-f{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}
 .dsc-f select{font:inherit;font-size:14px;padding:5px 8px;border:1px solid #9AA3AF;border-radius:4px;min-width:260px}
 .dsc-f button{font:inherit;font-size:13px;font-weight:700;padding:5px 12px;border-radius:4px;cursor:pointer;border:1px solid #6B7280;background:#fff}
@@ -89,7 +106,7 @@ tr.dsc-form td{background:#FFFBEF!important;border-left:4px solid #C98A00}
  function injetar(html,snap,owner,opts){try{
   const d=dados(snap);
   if(!/<div[^>]*id="ferr-dash"/.test(html)&&!/<div[^>]*id="plan-dash"/.test(html))return html;
-  const payload=JSON.stringify({linhas:d.linhas,tot:d.tot,pcAplica:d.pcAplica,chaves:Object.keys(d.D).map(k=>k.toUpperCase()),motivos:MOTIVOS,aviso:opts?.aviso||''}).replaceAll('</','<\\/');
+  const payload=JSON.stringify({linhas:d.linhas,tot:d.tot,pcAplica:d.pcAplica,chaves:Object.keys(d.D).map(k=>k.toUpperCase()),motivos:MOTIVOS,aviso:opts?.aviso||'',rascunho:opts?.rascunho||{}}).replaceAll('</','<\\/');
   html=html.replace(/<div([^>]*)id="ferr-dash"/,m=>'<div class="dsc-box" id="dsc-ferr" hidden></div>'+m)
            .replace(/<div([^>]*)id="plan-dash"/,m=>'<div class="dsc-box" id="dsc-plan" hidden></div>'+m);
   return html.replace(/<\/html>\s*$/i,'')+CSS+'<script>window.__DSC='+payload+';('+iframeJs.toString()+')();<\/script></html>';
@@ -97,88 +114,112 @@ tr.dsc-form td{background:#FFFBEF!important;border-left:4px solid #C98A00}
 
  /* Roda dentro do iframe. */
  function iframeJs(){
-  const S=window.__DSC,P=new Set(S.chaves),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const S=window.__DSC,P=new Set(S.chaves),R=(S.rascunho&&typeof S.rascunho==='object')?S.rascunho:{};
+  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const t=n=>new Intl.NumberFormat('pt-BR',{maximumFractionDigits:1,minimumFractionDigits:1}).format((n||0)/1000)+' t';
   const kg=n=>new Intl.NumberFormat('pt-BR',{maximumFractionDigits:0}).format(Math.round(n||0));
   const dt=s=>s?String(s).slice(8,10)+'/'+String(s).slice(5,7)+' '+String(s).slice(11,16):'—';
   const K=(fe,p)=>String(fe||'').trim().toUpperCase()+'|'+String(p||'').split('.')[0].trim();
   const ST={ok:['ok','FORA DA CARGA'],pend:['pend','sai da carga no recálculo'],volta:['pend','reconsiderado · volta no recálculo'],fora:['fora','não está mais na carteira']};
-  const pend=S.linhas.filter(x=>x.s==='pend'||x.s==='volta').length;
+  let salvando=false;
+  const avisaParent=()=>{try{parent.postMessage({type:'item-desconsiderar-rascunho',rascunho:R},'*')}catch(_){}};
+  function marcar(fe,p,motivo){const k=K(fe,p);R[k]={ferramenta:fe,pedido:String(p),motivo};avisaParent();tudo()}
+  function desfazer(k){delete R[k];avisaParent();tudo()}
   function quadro(el,curto){
    if(!el)return;const L=S.linhas;if(!L.length&&!S.aviso){el.hidden=true;return}el.hidden=false;
    const kgPend=L.filter(x=>x.s==='pend').reduce((s,x)=>s+(x.kg||0),0),pills=[];
    if(S.tot.P7>.5)pills.push(`<span class="p7">P7 −${t(S.tot.P7)}</span>`);if(S.tot.P4>.5)pills.push(`<span class="p4">P4 −${t(S.tot.P4)}</span>`);if(S.tot.pint>.5)pills.push(`<span class="pint">PINTURA −${t(S.tot.pint)}</span>`);
    if(!pills.length)pills.push('<span>nada fora da carga ainda</span>');if(kgPend>.5)pills.push(`<span style="background:#FFF4E0;border-color:#F0D58A;color:#9A5B00">aguardando recálculo −${t(kgPend)}</span>`);
    const tot=`<div class="dsc-tot">${pills.join('')}</div>`;
+   const pend=L.filter(x=>x.s==='pend'||x.s==='volta').length;
    const aviso=S.aviso?`<div class="dsc-msg ok">${esc(S.aviso)}</div>`:'';
-   const nPend=pend?`<div class="dsc-msg err">${pend} item(ns) aguardando o recálculo da carga.${S.pcAplica?'':' O computador PCP ainda não aplicou nenhum desconsiderado nesta publicação.'} <button type="button" class="dsc-bt ir" data-recalc="1">RECALCULAR CARGA AGORA</button></div>`:'';
-   if(curto){el.innerHTML=`<div class="dsc-tit"><b>ITENS DESCONSIDERADOS (${L.filter(x=>x.s!=='volta').length})</b><span>já fora desta carga (quantidade real disponível para produção)</span></div>${tot}${aviso}${nPend}<div><button type="button" class="dsc-bt ir" data-ir="1" style="display:inline-block">Ver e reconsiderar na aba Ferramentas por prensa →</button></div>`;}
-   else el.innerHTML=`<div class="dsc-tit"><b>ITENS DESCONSIDERADOS (${L.filter(x=>x.s!=='volta').length})</b><span>saem da Carga vs Capacidade e das somas P7, P4 e pintura até você reconsiderar</span></div>${tot}${aviso}${nPend}<div class="dsc-msg" id="dsc-msg" aria-live="polite"></div>${L.length?`<div class="dsc-wrap"><table class="dsc-tb"><thead><tr><th>Ferramenta</th><th>Pedido</th><th>Cliente</th><th>Prensa</th><th>Kg</th><th>Pintura kg</th><th>Motivo</th><th>Em</th><th>Situação</th><th></th></tr></thead><tbody>${L.map(x=>`<tr><td><b>${esc(x.ferramenta)}</b></td><td>${esc(x.pedido)}</td><td>${esc(x.cliente)}</td><td>${esc(x.prensa||'—')}</td><td class="k">${kg(x.kg)}</td><td class="k">${x.pintura==null?'—':kg(x.pintura)}</td><td>${esc(x.motivo||'')}</td><td>${dt(x.em)}</td><td><span class="dsc-st ${ST[x.s][0]}">${ST[x.s][1]}</span></td><td>${x.s==='volta'?'':`<button type="button" class="dsc-bt volta" data-fe="${esc(x.ferramenta)}" data-ped="${esc(x.pedido)}" data-mot="">Reconsiderar</button>`}</td></tr>`).join('')}</tbody></table></div>`:''}`;
+   const nPend=pend?`<div class="dsc-msg err">${pend} item(ns) aguardando o recálculo da carga. <button type="button" class="dsc-bt ir" data-recalc="1">RECALCULAR CARGA AGORA</button></div>`:'';
+   const n=L.filter(x=>x.s!=='volta').length;
+   if(curto){el.innerHTML=`<div class="dsc-tit"><b>ITENS DESCONSIDERADOS (${n})</b><span>já fora desta carga (quantidade real disponível para produção)</span></div>${tot}${aviso}${nPend}<div><button type="button" class="dsc-bt ir" data-ir="1" style="display:inline-block">Ver e reconsiderar na aba Ferramentas por prensa →</button></div>`;return}
+   const acao=x=>{if(x.s==='volta')return '';const k=String(x.k).toUpperCase();if(R[k])return `<span class="dsc-tag mk">vai reconsiderar</span><button type="button" class="dsc-bt" data-desfaz="${esc(k)}">Desfazer</button>`;
+    return `<button type="button" class="dsc-bt volta" data-fe="${esc(x.ferramenta)}" data-ped="${esc(x.pedido)}">Reconsiderar</button>`};
+   el.innerHTML=`<div class="dsc-tit"><b>ITENS DESCONSIDERADOS (${n})</b><span>saem da Carga vs Capacidade e das somas P7, P4 e pintura até você reconsiderar</span></div>${tot}${aviso}${nPend}<div class="dsc-msg" id="dsc-msg" aria-live="polite"></div>${L.length?`<div class="dsc-wrap"><table class="dsc-tb"><thead><tr><th>Ferramenta</th><th>Pedido</th><th>Cliente</th><th>Prensa</th><th>Kg</th><th>Pintura kg</th><th>Motivo</th><th>Em</th><th>Situação</th><th></th></tr></thead><tbody>${L.map(x=>`<tr${R[String(x.k).toUpperCase()]?' class="dsc-mark"':''}><td><b>${esc(x.ferramenta)}</b></td><td>${esc(x.pedido)}</td><td>${esc(x.cliente)}</td><td>${esc(x.prensa||'—')}</td><td class="k">${kg(x.kg)}</td><td class="k">${x.pintura==null?'—':kg(x.pintura)}</td><td>${esc(x.motivo||'')}</td><td>${dt(x.em)}</td><td><span class="dsc-st ${ST[x.s][0]}">${ST[x.s][1]}</span></td><td>${acao(x)}</td></tr>`).join('')}</tbody></table></div>`:''}`;
   }
   const msg=(m,ok)=>{const e=document.getElementById('dsc-msg');if(e){e.textContent=m;e.className='dsc-msg '+(ok?'ok':'err')}};
-  function enviar(fe,p,motivo){document.querySelectorAll('.dsc-bt,.dsc-f button').forEach(b=>b.disabled=true);
-   msg((motivo?'Desconsiderando ':'Reconsiderando ')+fe+' · pedido '+p+'… salvando e publicando.',true);
-   const m=document.getElementById('pf-msg');if(m){m.textContent=(motivo?'Desconsiderando ':'Reconsiderando ')+fe+' · pedido '+p+'…';m.className='pf-msg ok'}
-   parent.postMessage({type:'item-desconsiderar',ferramenta:fe,pedido:p,motivo},'*')}
-  function formulario(tr,fe,p){
-   const ant=tr.parentNode.querySelector('tr.dsc-form');if(ant){const era=ant.dataset.k;ant.remove();if(era===K(fe,p))return}
-   const f=document.createElement('tr');f.className='dsc-form';f.dataset.k=K(fe,p);
-   f.innerHTML=`<td colspan="10"><div class="dsc-f"><b>Desconsiderar ${esc(fe)} · pedido ${esc(p)}</b><label>Motivo: <select><option value="">Escolha o motivo…</option>${S.motivos.map(m=>`<option>${esc(m)}</option>`).join('')}</select></label><button type="button" class="conf" disabled>Desconsiderar</button><button type="button" class="canc">Cancelar</button><span style="color:#4A5565">Sai da Carga vs Capacidade e das somas P7/P4/pintura. Pode reconsiderar depois.</span></div></td>`;
-   tr.after(f);const sel=f.querySelector('select'),ok=f.querySelector('.conf');
-   sel.onchange=()=>{ok.disabled=!sel.value};f.querySelector('.canc').onclick=()=>f.remove();
-   ok.onclick=()=>{if(!sel.value)return;enviar(fe,p,sel.value)};sel.focus();
+  function barra(){
+   let b=document.getElementById('dsc-bar');if(!b){b=document.createElement('div');b.id='dsc-bar';document.body.append(b)}
+   const v=Object.values(R),nd=v.filter(x=>x.motivo).length,nr=v.length-nd;
+   document.body.style.paddingBottom=v.length?'70px':'';if(!v.length){b.hidden=true;return}b.hidden=false;
+   b.innerHTML=`<b>${v.length} ${v.length>1?'itens marcados':'item marcado'}</b><span>${nd?nd+' a desconsiderar':''}${nd&&nr?' · ':''}${nr?nr+' a reconsiderar':''} · nada foi gravado ainda</span><span class="dsc-bar-msg" id="dsc-bar-msg"></span><button type="button" class="dsc-descartar">DESCARTAR</button><button type="button" class="dsc-salvar">SALVAR (${v.length})</button>`;
+   const bs=b.querySelector('.dsc-salvar'),bd=b.querySelector('.dsc-descartar');bs.disabled=bd.disabled=salvando;
+   bd.onclick=()=>{for(const k of Object.keys(R))delete R[k];avisaParent();tudo()};
+   bs.onclick=()=>{if(salvando)return;salvando=true;bs.disabled=bd.disabled=true;const m=document.getElementById('dsc-bar-msg');if(m)m.textContent='Salvando e publicando…';
+    parent.postMessage({type:'item-desconsiderar-lote',ops:Object.values(R)},'*')};
   }
+  function limpar(){document.querySelectorAll('[data-dsc-add]').forEach(e=>e.remove());document.querySelectorAll('tr[data-dsc]').forEach(tr=>{tr.classList.remove('dsc-pend','dsc-mark');delete tr.dataset.dsc})}
   function decorar(){
    document.querySelectorAll('#ferr-dash table.pf-tb tbody tr').forEach(tr=>{
-    if(tr.classList.contains('dsc-form')||tr.dataset.dsc)return;
-    const fe=tr.querySelector('td.pf-fe')?.textContent.trim(),p=tr.querySelector('td.pf-pn')?.textContent.trim(),ac=tr.querySelector('td.pf-ac');
+    if(tr.dataset.dsc)return;
+    const fe=tr.querySelector('td.pf-fe')?.textContent.trim(),p=tr.querySelector('td.pf-pn')?.textContent.trim(),ac=tr.querySelector('td.pf-ac'),o=tr.querySelector('td.pf-obs');
     if(!fe||!ac||!p||!/^\d+$/.test(p)||fe==='(sem ferramenta)')return;
-    tr.dataset.dsc='1';const k=K(fe,p),fora=P.has(k);
-    if(fora){tr.classList.add('dsc-pend');const o=tr.querySelector('td.pf-obs');if(o)o.insertAdjacentHTML('afterbegin','<span class="dsc-tag">DESCONSIDERADO · sai no recálculo</span>')}
-    const b=document.createElement('button');b.type='button';b.className='dsc-bt'+(fora?' volta':'');b.textContent=fora?'Reconsiderar':'Desconsiderar';
-    b.onclick=e=>{e.stopPropagation();if(fora)enviar(fe,p,'');else formulario(tr,fe,p)};ac.append(b);
+    tr.dataset.dsc='1';const k=K(fe,p),r=R[k],tag=h=>{if(o)o.insertAdjacentHTML('afterbegin',`<span class="dsc-tag${h[1]?' mk':''}" data-dsc-add="1">${h[0]}</span>`)};
+    let el;
+    if(r){tr.classList.add('dsc-mark');tag([r.motivo?'VAI DESCONSIDERAR · '+esc(r.motivo):'VAI RECONSIDERAR',1]);
+     el=document.createElement('button');el.type='button';el.className='dsc-bt';el.textContent='Desfazer';el.onclick=e=>{e.stopPropagation();desfazer(k)};}
+    else if(P.has(k)){tr.classList.add('dsc-pend');tag(['DESCONSIDERADO · sai no recálculo']);
+     el=document.createElement('button');el.type='button';el.className='dsc-bt volta';el.textContent='Reconsiderar';el.onclick=e=>{e.stopPropagation();marcar(fe,p,'')};}
+    else{el=document.createElement('select');el.className='dsc-sel';el.title='Desconsiderar este item: escolha o motivo';
+     el.innerHTML='<option value="">Desconsiderar…</option>'+S.motivos.map(m=>`<option>${esc(m)}</option>`).join('');
+     el.onclick=e=>e.stopPropagation();el.onchange=()=>{if(el.value)marcar(fe,p,el.value)};}
+    el.dataset.dscAdd='1';el.style.marginLeft='0';el.style.marginRight='6px';(o||ac).prepend(el);
    })}
+  function tudo(){quadro(document.getElementById('dsc-ferr'),false);quadro(document.getElementById('dsc-plan'),true);limpar();decorar();barra()}
   function ligar(){
-   quadro(document.getElementById('dsc-ferr'),false);quadro(document.getElementById('dsc-plan'),true);
+   tudo();
    document.addEventListener('click',e=>{const b=e.target.closest('.dsc-box .dsc-bt');if(!b||b.disabled)return;
     if(b.dataset.ir){const t=document.getElementById('tab-ferramentas');if(t)t.click();try{window.scrollTo(0,0)}catch(_){}return}
-    if(b.dataset.recalc){b.disabled=true;parent.postMessage({type:'item-desconsiderar-recalcular'},'*');return}
-    enviar(b.dataset.fe,b.dataset.ped,b.dataset.mot||'')});
+    if(b.dataset.recalc){b.disabled=true;msg('Pedindo o recálculo ao computador PCP…',true);parent.postMessage({type:'item-desconsiderar-recalcular'},'*');return}
+    if(b.dataset.desfaz){desfazer(b.dataset.desfaz);return}
+    marcar(b.dataset.fe,b.dataset.ped,'')});
    const alvo=document.getElementById('ferr-dash');if(alvo){let fila=0;new MutationObserver(()=>{if(!fila)fila=setTimeout(()=>{fila=0;decorar()},30)}).observe(alvo,{childList:true,subtree:true});decorar()}
    window.addEventListener('message',e=>{if(e.source!==parent)return;
     if(e.data?.type==='prensa-dono')document.documentElement.classList.toggle('pf-dono',!!e.data.dono);
     if(e.data?.type==='item-desconsiderar-aviso'){for(const id of ['dsc-ferr','dsc-plan']){const bx=document.getElementById(id);if(!bx)continue;bx.hidden=false;let m=bx.querySelector('.dsc-rec');if(!m){m=document.createElement('div');m.className='dsc-msg ok dsc-rec';bx.prepend(m)}m.textContent=e.data.msg||''}}
-    if(e.data?.type==='item-desconsiderar-erro'){msg(e.data.msg||'Não foi possível salvar.',false);const m=document.getElementById('pf-msg');if(m){m.textContent=e.data.msg||'Não foi possível salvar.';m.className='pf-msg err'}document.querySelectorAll('.dsc-bt,.dsc-f button').forEach(b=>b.disabled=false)}});
+    if(e.data?.type==='item-desconsiderar-erro'){salvando=false;msg(e.data.msg||'Não foi possível salvar.',false);barra();const m=document.getElementById('dsc-bar-msg');if(m){m.textContent=e.data.msg||'Não foi possível salvar.';m.className='dsc-bar-msg err'}document.querySelectorAll('.dsc-box .dsc-bt').forEach(b=>b.disabled=false)}});
    try{parent.postMessage({type:'prensa-dono?'},'*')}catch(_){}
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ligar);else ligar();
  }
 
- window.itemDesconsiderar={aplicar,injetar,MOTIVOS,chave};
+ window.itemDesconsiderar={aplicar,aplicarLote,injetar,MOTIVOS,chave,rascunho:{},aviso:''};
 
- /* Página principal: recebe o pedido do iframe, grava e publica, depois dispara o recálculo. */
+ /* Página principal: guarda o rascunho, grava tudo de uma vez e dispara um recálculo (sem senha, pedido do Edvaldo). */
  const frame=()=>document.getElementById('panel');
  const dono=()=>!!window.centralCloud?.context?.owner;
  let ocupado=false;
+ function limparRascunho(r){const o={};if(!r||typeof r!=='object')return o;for(const [k,v] of Object.entries(r).slice(0,MAX)){
+  if(!v||typeof v!=='object')continue;const fe=nome(v.ferramenta).slice(0,40),p=ped(v.pedido).slice(0,12),m=String(v.motivo||'');
+  if(fe&&/^\d+$/.test(p)&&(!m||MOTIVOS.includes(m)))o[chave(fe,p)]={ferramenta:fe,pedido:p,motivo:m}}return o}
  async function recalcular(){
   if(!window.centralRobos?.recalcular)return 'Recálculo automático indisponível nesta página. Use 2 · ATUALIZAR ACESYS.';
   return window.centralRobos.recalcular();
  }
  window.addEventListener('message',async e=>{const fr=frame();if(!fr||e.source!==fr.contentWindow)return;
-  const t=e.data?.type;if(t!=='item-desconsiderar'&&t!=='item-desconsiderar-recalcular')return;
+  const t=e.data?.type,X=window.itemDesconsiderar;
+  if(t==='item-desconsiderar-rascunho'){if(dono())X.rascunho=limparRascunho(e.data.rascunho);return}
+  if(t!=='item-desconsiderar-lote'&&t!=='item-desconsiderar-recalcular')return;
   const erro=msg=>{try{fr.contentWindow.postMessage({type:'item-desconsiderar-erro',msg},'*')}catch(_){}};
   if(!dono())return erro('Somente Edvaldo pode desconsiderar itens.');
   if(ocupado)return erro('Aguarde: a gravação anterior ainda está em andamento.');
-  ocupado=true;
+  ocupado=true;let guardado=null;
   try{
-   if(t==='item-desconsiderar'){
-    const motivo=String(e.data.motivo||'');
-    window.itemDesconsiderar.aviso=(motivo?'DESCONSIDERADO':'RECONSIDERADO')+': '+nome(e.data.ferramenta)+' · pedido '+ped(e.data.pedido)+'. Gravado e publicado.';
-    await window.centralCloud.save({action:'desconsiderar_item',ferramenta:nome(e.data.ferramenta).slice(0,40),pedido:ped(e.data.pedido).slice(0,12),motivo,obs:'Ferramentas por prensa'});
+   if(t==='item-desconsiderar-lote'){
+    const ops=Object.values(limparRascunho(Object.fromEntries((Array.isArray(e.data.ops)?e.data.ops:[]).map((x,i)=>[i,x]))));
+    if(!ops.length)throw Error('Nenhum item marcado para salvar.');
+    const nd=ops.filter(x=>x.motivo).length,nr=ops.length-nd;
+    guardado=X.rascunho;X.rascunho={};
+    X.aviso='SALVO E PUBLICADO: '+(nd?nd+' desconsiderado(s)':'')+(nd&&nr?' e ':'')+(nr?nr+' reconsiderado(s)':'')+'.';
+    await window.centralCloud.save({action:'desconsiderar_lote',ops,obs:'Ferramentas por prensa'});
+    guardado=null;
    }
    const r=await recalcular();
    if(r){window.centralRobos?.aviso?.(r);setTimeout(()=>{try{frame()?.contentWindow?.postMessage({type:'item-desconsiderar-aviso',msg:r},'*')}catch(_){}},800)}
-  }catch(err){window.itemDesconsiderar.aviso='';erro(err.message)}
+  }catch(err){if(guardado)X.rascunho=guardado;X.aviso='';erro(err.message)}
   finally{ocupado=false}
  });
 })();

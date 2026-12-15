@@ -41,7 +41,7 @@ fechamento (`127.0.0.1:8770`), além da planilha Master (abas `B03 CART`, `0.PAR
 - Programação da fábrica: prensa P4/P7; soma dos dias não ultrapassa o saldo do item; carga do dia não ultrapassa capacidade (kg/h × aproveitamento × turnos × horas); sem fim de semana, feriado, recesso 16–31/12; itens "janeiro" só a partir de 01/01.
 - Fechamento Acesys: salvar autorização não executa; executar exige senha e só fecha itens com SIM válido; "executado" só é confirmado após nova coleta da carteira.
 - Ações de robô sempre pedem a senha de novo (reautenticação).
-- Ferramentas por prensa (15/12/2026): o dono desconsidera um item (ferramenta × pedido) com motivo obrigatório (FERRAMENTA EM TESTE, SALDO CANCELADO, SALDO RESIDUAL, FERRAMENTA EM FABRICAÇÃO, BLOQUEIO COMERCIAL) e pode reconsiderar. Gravado em `_gestao.itensDesconsiderados` (`central/item-desconsiderar.js`); o PC (`conciliacao/ppcp_web.py`) zera o saldo do item antes da Carga vs Capacidade e devolve `capacidade.desconsiderados`. Depois de gravar, a Central pede a senha e recalcula pelo botão 2.
+- Ferramentas por prensa (15/12/2026): o dono desconsidera um item (ferramenta × pedido) com motivo obrigatório (FERRAMENTA EM TESTE, SALDO CANCELADO, SALDO RESIDUAL, FERRAMENTA EM FABRICAÇÃO, BLOQUEIO COMERCIAL) e pode reconsiderar. Gravado em `_gestao.itensDesconsiderados` (`central/item-desconsiderar.js`); o PC (`conciliacao/ppcp_web.py`) zera o saldo do item antes da Carga vs Capacidade e devolve `capacidade.desconsiderados`. Ele marca vários itens (rascunho na tela) e SALVA uma vez (ação `desconsiderar_lote`); a Central recalcula pelo botão 2 sem pedir senha (pedido dele, 15/12).
 
 ## Padrão visual (regra do Edvaldo, 03/12/2026)
 Começou na aba MONTAR PROGRAMAÇÃO e deve ser replicado nas outras abas.
