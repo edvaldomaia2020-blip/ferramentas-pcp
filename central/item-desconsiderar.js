@@ -72,6 +72,7 @@
 html.pf-dono .dsc-bt{display:inline-block}
 .dsc-sel{display:none;font:inherit;font-size:12px;padding:3px 4px;border:1px solid #9AA3AF;border-radius:4px;background:#fff;color:#374151;margin-left:4px;max-width:190px}
 html.pf-dono .dsc-sel{display:inline-block}
+.dsc-prev{display:block;width:100%;font-size:14px;font-weight:700;color:#9A5B00;background:#FFF4CC;border-radius:4px;padding:3px 8px;margin-top:4px}.dsc-prev b{font-size:16px;color:#7A4A00}.dsc-prev i{font-weight:400;font-style:normal;color:#4A5565}
 tr.dsc-mark td{background:#FFF4CC!important}
 .dsc-tag.mk{background:#FFE08A;color:#7A4A00}
 #dsc-bar{position:fixed;left:0;right:0;bottom:0;z-index:50;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;padding:10px 18px;background:#1B2430;color:#fff;font-family:"Segoe UI",Calibri,Arial,sans-serif;font-size:15px;box-shadow:0 -4px 16px #0004}
@@ -168,7 +169,28 @@ tr.dsc-pend td.pf-obs,tr.dsc-pend td.pf-ac{text-decoration:none}
      el.onclick=e=>e.stopPropagation();el.onchange=()=>{if(el.value)marcar(fe,p,el.value)};}
     el.dataset.dscAdd='1';el.style.marginLeft='0';el.style.marginRight='6px';(o||ac).prepend(el);
    })}
-  function tudo(){quadro(document.getElementById('dsc-ferr'),false);quadro(document.getElementById('dsc-plan'),true);limpar();decorar();barra()}
+  // 15/12 (Edvaldo: "atualizo um monte de ferramenta e o total não mexe"): prévia no cabeçalho de cada prensa, descontando
+  // o que está marcado e o que já foi salvo mas ainda não passou pelo recálculo do computador PCP.
+  function previa(){
+   let base=null;try{base=(typeof PCP_BASE!=='undefined'&&PCP_BASE.resumo_diario&&PCP_BASE.resumo_diario.capacidade)||null}catch(_){}
+   if(!base)return;
+   const fora=k=>{const r=R[k];if(r)return !!r.motivo;return P.has(k)};
+   const t1=n=>new Intl.NumberFormat('pt-BR',{maximumFractionDigits:1,minimumFractionDigits:1}).format((n||0)/1000)+' t';
+   document.querySelectorAll('#ferr-dash .pf-bloco').forEach(bl=>{
+    const id=bl.dataset.b,F=id==='dez'||id==='jan'?(base.ferramentas_mes||{})[id]:base.ferramentas;if(!F)return;
+    bl.querySelectorAll('details.pf-grp').forEach(d=>{
+     const g=d.dataset.g,v=F[g];const sm=d.querySelector('summary .pf-sm');if(!v||!sm)return;
+     let kgT=0,kgF=0;const ferr=new Map(),peds=new Set(),clis=new Set();
+     for(const x of v.itens||[])for(const p of x.lista||[]){const kp=Number(p.kg||0);kgT+=kp;
+      if(fora(K(x.ferramenta,p.pedido))){kgF+=kp;continue}
+      ferr.set(x.ferramenta,(ferr.get(x.ferramenta)||0)+kp);peds.add(String(p.pedido));clis.add(String(p.cliente||''))}
+     const old=sm.querySelector('.dsc-prev');
+     if(kgF<.5){if(old)old.remove();return}
+     const h=`<span class="dsc-prev" data-dsc-add="1">→ sem os desconsiderados: <b>${t1(kgT-kgF)}</b> · ${[...ferr.values()].filter(k=>k>.5).length} ferramentas · ${peds.size} pedidos · ${clis.size} clientes <i>(prévia −${t1(kgF)}; a Carga vs Capacidade muda no recálculo)</i></span>`;
+     if(old&&old.outerHTML===h)return;if(old)old.remove();sm.insertAdjacentHTML('beforeend',h);
+    })});
+  }
+  function tudo(){quadro(document.getElementById('dsc-ferr'),false);quadro(document.getElementById('dsc-plan'),true);limpar();decorar();previa();barra()}
   function ligar(){
    tudo();
    document.addEventListener('click',e=>{const b=e.target.closest('.dsc-box .dsc-bt');if(!b||b.disabled)return;
@@ -176,7 +198,7 @@ tr.dsc-pend td.pf-obs,tr.dsc-pend td.pf-ac{text-decoration:none}
     if(b.dataset.recalc){b.disabled=true;msg('Pedindo o recálculo ao computador PCP…',true);parent.postMessage({type:'item-desconsiderar-recalcular'},'*');return}
     if(b.dataset.desfaz){desfazer(b.dataset.desfaz);return}
     marcar(b.dataset.fe,b.dataset.ped,'')});
-   const alvo=document.getElementById('ferr-dash');if(alvo){let fila=0;new MutationObserver(()=>{if(!fila)fila=setTimeout(()=>{fila=0;decorar()},30)}).observe(alvo,{childList:true,subtree:true});decorar()}
+   const alvo=document.getElementById('ferr-dash');if(alvo){let fila=0;new MutationObserver(()=>{if(!fila)fila=setTimeout(()=>{fila=0;decorar();previa()},30)}).observe(alvo,{childList:true,subtree:true});decorar()}
    window.addEventListener('message',e=>{if(e.source!==parent)return;
     if(e.data?.type==='prensa-dono')document.documentElement.classList.toggle('pf-dono',!!e.data.dono);
     if(e.data?.type==='item-desconsiderar-aviso'){for(const id of ['dsc-ferr','dsc-plan']){const bx=document.getElementById(id);if(!bx)continue;bx.hidden=false;let m=bx.querySelector('.dsc-rec');if(!m){m=document.createElement('div');m.className='dsc-msg ok dsc-rec';bx.prepend(m)}m.textContent=e.data.msg||''}}
