@@ -16,7 +16,7 @@
 <link rel="stylesheet" href="./padrao-maquinas.css?v=1">
 <script src="./producao-montar.js?v=2"></script>
 <script src="./previa-view.js?v=57"></script>
-<script src="./pintura-producao.js?v=5"></script><script src="./prensa-troca.js?v=1"></script><script src="./item-desconsiderar.js?v=3"></script>
+<script src="./pintura-producao.js?v=5"></script><script src="./prensa-troca.js?v=1"></script><script src="./carga-navegador.js?v=1"></script><script src="./item-desconsiderar.js?v=4"></script>
 <script src="./necessidade-tinta.js?v=7"></script>
 <script src="./regras-view.js?v=6"></script>
 <script src="./editar-painel.js?v=2"></script>
@@ -52,7 +52,8 @@ async function carregar(){const gen=++generation;el('message').textContent='CARR
  if(hash!==m.sha256)throw Error('Falha na conferência do arquivo.');if(gen!==generation||!auth.currentUser)return;
  cloudHtml=new TextDecoder().decode(raw);cloudMeta=m;const parsed=new DOMParser().parseFromString(cloudHtml,'text/html');cloudSnapshot=JSON.parse(parsed.getElementById('pcp-base').textContent);window.centralCloud.context={data:cloudSnapshot,meta:cloudMeta,owner:auth.currentUser?.uid===OWNER};
  const bridge='<style>.pg-nav{display:none!important}</style><script>window.addEventListener("message",e=>{if(e.source!==parent||e.data?.type!=="central-view"||!["painel","resumo","planejamento","ferramentas","materiais"].includes(e.data.page))return;document.querySelectorAll(".pg-tab").forEach(b=>{if(b.dataset.pg===e.data.page)b.click()})});window.addEventListener("DOMContentLoaded",()=>parent.postMessage({type:"central-ready"},"*"));<\/script>';
- el('panel').hidden=false;el('panel').srcdoc=ligarDesconsiderar(ligarPintura(ligarPrevia(cloudHtml,cloudSnapshot),cloudSnapshot),cloudSnapshot).replace('</html>',bridge+'</html>');window.centralMenu?.loaded();el('panel').style.visibility='visible';
+ el('panel').hidden=false;const vista=cargaNoSite(cloudSnapshot),html0=vista===cloudSnapshot?cloudHtml:trocarBase(cloudHtml,vista);
+ el('panel').srcdoc=ligarDesconsiderar(ligarPintura(ligarPrevia(html0,vista),vista),vista).replace('</html>',bridge+'</html>');window.centralMenu?.loaded();el('panel').style.visibility='visible';
  el('message').textContent='CONSULTA · VERSÃO '+m.revision+' · PUBLICADA EM '+new Date(m.publicadoEm).toLocaleString('pt-BR')+' · ATUALIZA SOZINHO QUANDO HOUVER NOVA PUBLICAÇÃO · Bases conforme os horários informados no painel.';
  }catch(e){if(gen===generation)el('message').textContent=e.code==='permission-denied'?'SEM ACESSO: confirme o perfil e as regras com o PCP.':e.message;}}
 // Atualização automática: vigia central_pcp/atual e recarrega a consulta quando sai publicação nova.
@@ -88,6 +89,10 @@ window.addEventListener('message',async e=>{const fr=el('panel');if(e.source!==f
  if(auth.currentUser?.uid!==OWNER)return erro('Somente Edvaldo pode lançar a produção da pintura.');
  const linhas=Array.isArray(e.data.linhas)?e.data.linhas.slice(0,62).map(x=>({data:String(x?.data||''),dia:x?.dia??null,noite:x?.noite??null})):[];
  try{pinturaAviso='SALVO E PUBLICADO ('+linhas.length+' dia'+(linhas.length>1?'s':'')+').';await window.centralCloud.save({action:'pintura_producao',linhas,obs:'Lançamento na Reunião Diária'});}catch(err){pinturaAviso=null;erro(err.message)}});
+// 15/12/2026 (Edvaldo): Carga vs Capacidade, somas P7/P4/pintura, janeiro e listas por prensa refeitas NO SITE a partir da
+// entrada publicada pelo PC, já sem os itens desconsiderados (carga-navegador.js). Só a cópia exibida muda.
+function cargaNoSite(snap){return window.cargaNavegador?window.cargaNavegador.aplicarNoSnapshot(snap):snap}
+function trocarBase(html,snap){if(!/<script[^>]*id="pcp-base"[^>]*>[\s\S]*?<\/script>/.test(html))return html;const payload=JSON.stringify(snap).replaceAll('</','<\\/');return html.replace(/(<script[^>]*id="pcp-base"[^>]*>)[\s\S]*?(<\/script>)/,(_,a,b)=>a+payload+b)}
 // DESCONSIDERAR ITEM na aba Ferramentas por prensa (15/12/2026): botões e quadro injetados na cópia exibida (item-desconsiderar.js)
 function ligarDesconsiderar(html,snap){const X=window.itemDesconsiderar;if(!X)return html;const aviso=X.aviso||'';X.aviso='';return X.injetar(html,snap,auth.currentUser?.uid===OWNER,{aviso,rascunho:auth.currentUser?.uid===OWNER?X.rascunho||{}:{}})}
 window.centralCloud={context:null,async history(){const rows=await getDocs(query(collection(db,'central_publicacoes'),orderBy('publicadoEm','desc'),limit(20)));return rows.docs.map(x=>x.data());},async save(body){
