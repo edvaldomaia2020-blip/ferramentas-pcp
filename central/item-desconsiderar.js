@@ -10,10 +10,12 @@
    - Gravado em _gestao.itensDesconsiderados: {'FERRAMENTA|PEDIDO': {ferramenta, pedido, cliente, prensa, kg, motivo, em}}.
    - O PC traz pela sincronização e conciliacao/ppcp_web.py zera o saldo a produzir das linhas desse item antes de montar a
      Carga vs Capacidade, as somas P7/P4/pintura e as listas por prensa; devolve resumo_diario.capacidade.desconsiderados.
-     Sem o atualizador (fora do computador PCP), vale na próxima atualização. */
+     Sem o atualizador (fora do computador PCP), vale na próxima atualização.
+   - 15/12 (Edvaldo: "a inteligência tem que estar no site"): quando a publicação traz capacidade.entrada, a carga é refeita no
+     navegador (carga-navegador.js) já sem os desconsiderados; o SALVAR não chama mais o computador PCP. */
 (()=>{
  'use strict';
- const MOTIVOS=['FERRAMENTA EM TESTE','SALDO CANCELADO','SALDO RESIDUAL','FERRAMENTA EM FABRICAÇÃO','BLOQUEIO COMERCIAL'];
+ const MOTIVOS=['FERRAMENTA EM TESTE','SALDO CANCELADO','SALDO RESIDUAL','FERRAMENTA EM FABRICAÇÃO','BLOQUEIO COMERCIAL','REPROGRAMAR PARA O MÊS QUE VEM','FALTA DE LIGA ESPECÍFICA'];
  const MAX=300;
  const nome=x=>String(x??'').trim();
  const ped=x=>String(x??'').split('.')[0].trim();
@@ -235,11 +237,13 @@ tr.dsc-pend td.pf-obs,tr.dsc-pend td.pf-ac{text-decoration:none}
     if(!ops.length)throw Error('Nenhum item marcado para salvar.');
     const nd=ops.filter(x=>x.motivo).length,nr=ops.length-nd;
     guardado=X.rascunho;X.rascunho={};
-    X.aviso='SALVO E PUBLICADO: '+(nd?nd+' desconsiderado(s)':'')+(nd&&nr?' e ':'')+(nr?nr+' reconsiderado(s)':'')+'.';
+    X.aviso='SALVO E PUBLICADO: '+(nd?nd+' desconsiderado(s)':'')+(nd&&nr?' e ':'')+(nr?nr+' reconsiderado(s)':'')+'.'+(window.centralCloud?.context?.data?.resumo_diario?.capacidade?.entrada?' Carga vs Capacidade, P7, P4, pintura e janeiro já refeitos no site.':'');
     await window.centralCloud.save({action:'desconsiderar_lote',ops,obs:'Ferramentas por prensa'});
     guardado=null;
    }
-   const r=await recalcular();
+   // 15/12 (Edvaldo): com a entrada do cálculo na publicação, a carga é refeita no próprio site ao recarregar; o PC não é chamado
+   const noSite=!!window.centralCloud?.context?.data?.resumo_diario?.capacidade?.entrada;
+   const r=noSite?(t==='item-desconsiderar-lote'?'':'A Carga vs Capacidade já é refeita no site; não precisa do computador PCP.'):await recalcular();
    if(r){window.centralRobos?.aviso?.(r);setTimeout(()=>{try{frame()?.contentWindow?.postMessage({type:'item-desconsiderar-aviso',msg:r},'*')}catch(_){}},800)}
   }catch(err){if(guardado)X.rascunho=guardado;X.aviso='';erro(err.message)}
   finally{ocupado=false}
