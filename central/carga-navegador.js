@@ -30,24 +30,33 @@
   return [coube,ultimo];
  }
 
+ /* 16/12/2026 (Edvaldo): "desconsiderar desse mês não quer dizer que sai da programação, ele entra mês que vem e deve
+    permanecer no número total". Só estes motivos tiram o item da carga; os outros tiram só de dezembro e o item vai
+    para a reserva de janeiro (mesma lista em conciliacao/ppcp_web.py, MOTIVOS_SAEM_DA_CARGA). */
+ const SAEM_DA_CARGA=new Set(['SALDO CANCELADO','SALDO RESIDUAL']);
+ const saiDaCarga=m=>SAEM_DA_CARGA.has(String(m||'').trim().toUpperCase());
+
  function recalcular(cap0,decididos){
   const E=cap0&&cap0.entrada;if(!E||E.versao!==1||!Array.isArray(E.linhas))return null;
-  const D=decididos instanceof Set?decididos:new Set(),cap=structuredClone(cap0);
+  // decididos: Map chave→motivo (Set antigo = sem motivo conhecido, tratado como "sai da carga")
+  const D=decididos instanceof Map?decididos:new Map([...(decididos instanceof Set?decididos:[])].map(k=>[k,'SALDO CANCELADO'])),cap=structuredClone(cap0);
   const base=E.base,fim=E.fim,fimSeg=E.fim_seg,K=Object.keys(E.taxa),fimMax=Object.values(fim).sort().pop();
   const dias=Object.keys(E.cap_dia[K[0]]||{}).sort();
-  // carteira (linha a linha) com o saldo original; desconsiderado sai com saldo zero
+  // carteira (linha a linha) com o saldo original; desconsiderado: saldo cancelado/residual sai com saldo zero,
+  // os demais motivos ficam com o saldo e vão para a reserva de janeiro (row.jan = motivo)
   const fora=new Map(),B=[];
   for(const l of E.linhas){const [ri,pedido,item,fe,kg,ent,pr,pint,status,cli,ch,lim,pcod,entrada,entrega]=l;
    const k=chaveDe(fe,pcod),row={ri,pedido,item,fe,kg:Number(kg),ent,pr,pint:!!pint,status,cli,ch,lim,pcod,entrada,entrega};
-   if(D.has(k)){let x=fora.get(k);if(!x){x={chave:k,ferramenta:String(fe).trim(),pedido:pcod,cliente:cli,prensa:pr,kg:0,pintura_kg:0,na_carteira:true};fora.set(k,x)}
-    x.kg+=row.kg;if(row.pint)x.pintura_kg+=row.kg;x.prensa=pr;x.cliente=cli||x.cliente;row.kg=0}
+   if(D.has(k)){const motivo=D.get(k),sai=saiDaCarga(motivo);let x=fora.get(k);
+    if(!x){x={chave:k,ferramenta:String(fe).trim(),pedido:pcod,cliente:cli,prensa:pr,motivo,destino:sai?'sai':'janeiro',kg:0,pintura_kg:0,na_carteira:true};fora.set(k,x)}
+    x.kg+=row.kg;if(row.pint)x.pintura_kg+=row.kg;x.prensa=pr;x.cliente=cli||x.cliente;if(sai)row.kg=0;else row.jan=motivo}
    B.push(row)}
   const ativos=B.filter(r=>r.kg>0);
   // --- carga_capacidade ---
   let itens=[],itensRes=[];const reserva={P7:0,P4:0,Pintura:0};let semPrensa=0;
   for(const r of ativos){if(!r.pr)semPrensa+=r.kg;
-   if(r.ent&&r.ent>fimSeg){for(const k of [...(r.pr?[r.pr]:[]),...(r.pint?['Pintura']:[])])reserva[k]+=r.kg;
-    itensRes.push({pedido:r.pedido,ferramenta:r.fe,kg:r.kg,entrega:r.ent,prensa:r.pr,pintura:r.pint,_ri:r.ri});continue}
+   if(r.jan||(r.ent&&r.ent>fimSeg)){for(const k of [...(r.pr?[r.pr]:[]),...(r.pint?['Pintura']:[])])reserva[k]+=r.kg;
+    itensRes.push({pedido:r.pedido,ferramenta:r.fe,kg:r.kg,entrega:r.ent,prensa:r.pr,pintura:r.pint,_ri:r.ri,...(r.jan?{desconsiderado:r.jan}:{})});continue}
    itens.push({pedido:r.pedido,item:r.item,ferramenta:r.fe,kg:r.kg,entrega:r.ent,prensa:r.pr,pintura:r.pint,status:r.status,cliente:r.cli,_ri:r.ri,ch:r.ch,lim:r.lim})}
   // limite de dezembro por cliente (_limite_dezembro_clientes)
   const limites=[];
@@ -104,7 +113,11 @@
   cap.pintura_adiada_sem_prensa=r2(adiado['']);cap.sem_prensa_kg=r2(semPrensa);cap.limites_dezembro=limites;
   if(Array.isArray(cap.premissas)){const i=cap.premissas.findIndex(x=>String(x).startsWith('Limite de dezembro por cliente'));
    const txt=limites.length?'Limite de dezembro por cliente (aba Regras e decisões): '+limites.map(x=>x.cliente+' até '+milhar(x.limite_kg)+' kg em dezembro (carteira de dezembro '+milhar(x.carteira_dez_kg)+' kg; '+milhar(x.para_janeiro_kg)+' kg passaram para janeiro)').join('; ')+'.':null;
-   if(i>=0){if(txt)cap.premissas[i]=txt;else cap.premissas.splice(i,1)}else if(txt)cap.premissas.unshift(txt)}
+   if(i>=0){if(txt)cap.premissas[i]=txt;else cap.premissas.splice(i,1)}else if(txt)cap.premissas.unshift(txt);
+   const j=cap.premissas.findIndex(x=>String(x).startsWith('Itens desconsiderados')),dj=[...fora.values()].filter(x=>x.destino==='janeiro'),ds=[...fora.values()].filter(x=>x.destino==='sai');
+   const tj=dj.reduce((s,x)=>s+x.kg,0),ts=ds.reduce((s,x)=>s+x.kg,0);
+   const txt2=fora.size?'Itens desconsiderados na aba Ferramentas por prensa: '+milhar(tj)+' kg ('+dj.length+' itens) saem só de dezembro e entram na reserva de janeiro'+(ds.length?'; '+milhar(ts)+' kg ('+ds.length+' itens, saldo cancelado/residual) saem da carga':'')+'.':null;
+   if(j>=0){if(txt2)cap.premissas[j]=txt2;else cap.premissas.splice(j,1)}else if(txt2)cap.premissas.push(txt2)}
   cap.janeiro=janeiroSemanas(E,K,pint,itens,janExt,itensRes,cap0.janeiro);
   // --- listas por prensa (ferramentas_carteira / _separar_meses / ferramentas_por_mes) ---
   const mes=separarMeses(ativos,itens,itensRes);
@@ -117,7 +130,7 @@
      const Fm=cap0.ferramentas_mes[m]||{};copiarCab(out[m],Fm);out[m].ferramentaria_lida=Fm.ferramentaria_lida??F0.ferramentaria_lida;out[m].trocas=Fm.trocas??F0.trocas}
     cap.ferramentas_mes=out}}
   cap.desconsiderados=[...fora.values()].map(x=>({...x,kg:r2(x.kg),pintura_kg:r2(x.pintura_kg)}));
-  for(const k of D)if(!fora.has(k)){const [fe,p]=k.split('|');cap.desconsiderados.push({chave:k,ferramenta:fe,pedido:p,cliente:'',prensa:'',kg:0,pintura_kg:0,na_carteira:false})}
+  for(const [k,m] of D)if(!fora.has(k)){const [fe,p]=k.split('|');cap.desconsiderados.push({chave:k,ferramenta:fe,pedido:p,cliente:'',prensa:'',motivo:m,destino:saiDaCarga(m)?'sai':'janeiro',kg:0,pintura_kg:0,na_carteira:false})}
   cap.desconsiderados.sort((a,b)=>(b.kg-a.kg)||(a.chave<b.chave?-1:1));
   cap.recalculado_no_site=true;
   return {cap,ativos};
@@ -156,7 +169,7 @@
    if(x.prensa==='P7'||x.prensa==='P4'){dez=x.kg_dez??0;const ef=x.pintura?(x.kg_ano??x.kg):x.kg;if(x.pintura&&x.kg-ef>0.01)mot(x._ri,'pintura cheia');if((x.kg_antec||0)>0.01)mot(x._ri,'extruda em dezembro, pinta em janeiro');if(ef-(dez-(x.kg_antec||0))>0.01)mot(x._ri,'sem capacidade na '+x.prensa)}
    else{dez=x.pintura?(x.kg_ano??x.kg):x.kg;if(x.kg-dez>0.01)mot(x._ri,'pintura cheia')}
    sai.get(x._ri).dez+=dez}
-  for(const x of itensRes){if(x.limite_dezembro)mot(x._ri,'limite de dezembro '+x.limite_dezembro);else mot(x._ri,'entrega '+(x.entrega?x.entrega.slice(5,7)+'/'+x.entrega.slice(0,4):'2027'))}
+  for(const x of itensRes){if(x.desconsiderado)mot(x._ri,'desconsiderado: '+String(x.desconsiderado).toLowerCase());else if(x.limite_dezembro)mot(x._ri,'limite de dezembro '+x.limite_dezembro);else mot(x._ri,'entrega '+(x.entrega?x.entrega.slice(5,7)+'/'+x.entrega.slice(0,4):'2027'))}
   for(const v of sai.values()){v.dez=Math.min(v.kg,Math.max(0,v.dez));v.jan=v.kg-v.dez}
   return sai;
  }
@@ -197,14 +210,14 @@
   const corte=E.corte,extra=Number(E.fila_extra||0);
   const cart=f=>{const o={};for(const p of ['P7','P4']){const sel=ativos.filter(r=>r.pr===p&&f(r));o[p]={kg:r2(sel.reduce((s,r)=>s+r.kg,0)),pedidos:new Set(sel.map(r=>r.pedido)).size}}
    const sel=ativos.filter(r=>r.pint&&f(r));o.Pintura={kg:r2(sel.reduce((s,r)=>s+r.kg,0)+extra),pedidos:new Set(sel.map(r=>r.pedido)).size,fila_extra_kg:r2(extra)};return o};
-  return {...C0,...(corte?{mes:cart(r=>r.ent&&r.ent<=corte)}:{}),total:cart(()=>true),liberada:cart(r=>String(r.status||'').startsWith('LIBERADO'))};
+  return {...C0,...(corte?{mes:cart(r=>r.ent&&r.ent<=corte&&!r.jan)}:{}),total:cart(()=>true),liberada:cart(r=>String(r.status||'').startsWith('LIBERADO'))};
  }
 
  /* Snapshot exibido: devolve uma cópia com a carga refeita, ou o próprio snap quando não há entrada. */
  function aplicarNoSnapshot(snap){try{
   const cap0=snap?.resumo_diario?.capacidade;if(!cap0?.entrada)return snap;
-  const G=snap?._gestao?.itensDesconsiderados||{},D=new Set();
-  for(const [k,v] of Object.entries(G))if(v&&v.motivo)D.add(chaveDe(v.ferramenta||k.split('|')[0],v.pedido||k.split('|')[1]));
+  const G=snap?._gestao?.itensDesconsiderados||{},D=new Map();
+  for(const [k,v] of Object.entries(G))if(v&&v.motivo)D.set(chaveDe(v.ferramenta||k.split('|')[0],v.pedido||k.split('|')[1]),v.motivo);
   const r=recalcular(cap0,D);if(!r)return snap;
   const out={...snap,resumo_diario:{...snap.resumo_diario,capacidade:r.cap}};
   if(snap.resumo_diario.reuniao?.carteira&&r.cap.entrada.corte!==undefined)out.resumo_diario.reuniao={...snap.resumo_diario.reuniao,carteira:carteiraReuniao(r.ativos,r.cap.entrada,snap.resumo_diario.reuniao.carteira)};
@@ -212,5 +225,5 @@
   return out;
  }catch(e){console.warn('Carga vs Capacidade não refeita no site; vale a do PC',e);return snap}}
 
- window.cargaNavegador={recalcular,aplicarNoSnapshot,chaveDe};
+ window.cargaNavegador={recalcular,aplicarNoSnapshot,chaveDe,saiDaCarga};
 })();
