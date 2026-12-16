@@ -231,7 +231,7 @@
 
  /* Quadro de lançamento (só o owner): uma linha por cor conhecida + linhas para cor nova. */
  function lancamento(r){
-  const cores=r.linhas.filter(o=>o.cor!==COR_A_DEFINIR&&o.cor!==SEM_COR);
+  const cores=r.linhas.filter(o=>o.cor!==COR_A_DEFINIR&&o.cor!==SEM_COR&&o.cor!=='NT'); // NT = sem pintura, não tem estoque (corrige erro "Cor inválida" ao salvar, 16/12/2026)
   let h='<details class="lan"'+(r.estoqueEm?'':' open')+'><summary>LANÇAR ESTOQUE DE TINTA (kg por cor) — só Edvaldo</summary><div class="in"><p class="nt-note">Digite o estoque atual de cada cor em kg de tinta e clique SALVAR uma vez. Campo em branco mantém o valor que já está gravado. Para tirar uma cor, marque "retirar". Cor que não aparece na lista: use as linhas de cor nova.</p>'
    +'<table><thead><tr><th>Cor</th><th class="n">Estoque gravado</th><th>Lançado em</th><th>Novo estoque (kg)</th><th>Retirar</th></tr></thead><tbody>';
   for(const o of cores)h+='<tr data-nt-row="'+esc(o.cor)+'"><td><span class="cor">'+esc(o.cor)+'</span></td><td class="n">'+(o.estoque!==null?fmt(o.estoque):'—')+'</td><td>'+esc(dtHora(o.estoqueEm))+'</td><td><input type="number" min="0" max="'+MAX_KG+'" step="0.1" data-nt-kg></td><td>'+(o.estoque!==null?'<input type="checkbox" data-nt-del style="width:auto">':'')+'</td></tr>';
