@@ -214,7 +214,7 @@
   }
   h+='<tr class="tot"><td>TOTAL</td><td></td><td class="n">'+fmt(r.tot.fila)+'</td><td class="n">'+fmt(r.tot.emb)+'</td><td class="n">'+fmt(r.tot.extrudado)+'</td><td class="n">'+fmt(r.tot.P7)+'</td><td class="n">'+fmt(r.tot.P4+r.tot.outra)+'</td><td class="n">'+fmt(r.tot.carteira)+'</td><td class="n">'+fmt(r.tot.total)+'</td><td class="n">'+fmt(r.tot.tintaExt)+'</td><td class="n">'+fmt(r.tot.tintaCart)+'</td><td class="n">'+fmt(r.tot.tintaTotal)+'</td><td class="n">'+fmt(r.tot.estoque)+'</td><td class="n">'+fmt(r.tot.estoque*RENDIMENTO)+'</td><td class="n">'+fmt(r.tot.chegar)+'</td><td class="n">'+(r.tot.faltaExt>=0.5?'falta '+fmt(r.tot.faltaExt):'')+'</td><td class="n">'+(r.tot.falta>=0.5?'falta '+fmt(r.tot.falta):'')+'</td><td class="n">'+(r.tot.faltaChegar>=0.5?'falta '+fmt(r.tot.faltaChegar):'')+'</td></tr></tbody></table></div>';
   h+='<p class="nt-note">Tinta = kg de perfil ÷ '+RENDIMENTO+'. Perfil que o estoque pinta = estoque de tinta × '+RENDIMENTO+'. Saldo após o já extrudado = estoque − tinta do perfil que já está nas filas. Saldo após tudo = estoque − tinta do já extrudado e da carteira. A chegar = solicitações de tinta ainda não entregues (quadro abaixo); \'após tudo + a chegar\' soma esse volume ao estoque. Falta comprar = soma das cores com saldo negativo (a sobra de uma cor não cobre outra). Cor sem estoque lançado conta como zero. Fila de pintura = perfil já enviado para pintar (passou pelo apontamento de embalagem); fila de embalagem = perfil pintado ainda antes da embalagem; carteira = saldo dos itens pintados que ainda falta extrudar (extrudado aguardando pintura não entra).  Cores da planilha geral de tintas (Extrucolor) aparecem sempre; item pintado sem cor no pedido não entra.</p>';
-  h+=quadroSol(r.sol);
+  h+=quadroSol(r.sol,owner);
   if(owner)h+=editorSol(r.sol);
   h+='<h3 style="margin:16px 0 6px">DETALHE POR COR</h3>';
   for(const o of r.linhas){if(o.total<0.5)continue;
@@ -226,7 +226,7 @@
   }
   h+='</div>';
   host.innerHTML=h;
-  if(owner){ligar(host,d);ligarSol(host)}
+  if(owner){ligar(host,d);ligarSol(host,r.sol)}
  }
 
  /* Quadro de lançamento (só o owner): uma linha por cor conhecida + linhas para cor nova. */
@@ -264,31 +264,27 @@
  }
 
 
- // 4 solicitações da planilha de compras enviada pelo Edvaldo em 04/12/2026 (o botão só preenche; grava ao clicar SALVAR)
- const SOL_IMAGEM=[
-  {rc:'10422540',pedido:'4500359956/40',forn:'WEG',codigo:'TINTA AR BRANCO RAL 9003.01 (7312)',cor:'BCO01',valor:53855.20,qtde:2000,entrega:'2026-11-16',status:'PAGO HOJE - AGUARDANDO'},
-  {rc:'10422566',pedido:'4500360039/10',forn:'WEG',codigo:'TINTA AR BRANCO RAL 9003.03 (9424)',cor:'BCO03',valor:61950,qtde:2000,entrega:'2026-12-06',status:'PAGAMENTO SOLICITADO'},
-  {rc:'10422564',pedido:'4500360039/30',forn:'WEG',codigo:'TINTA AR BRANCO RAL 9003.01 (7312)',cor:'BCO01',valor:48986.96,qtde:1500,entrega:'2026-12-06',status:'PAGAMENTO SOLICITADO'},
-  {rc:'10422567',pedido:'4500360039/20',forn:'WEG',codigo:'TINTA AR BRANCO RAL 9003.03 (9424)',cor:'BCO03',valor:61950,qtde:2000,entrega:'2026-12-12',status:'PAGAMENTO SOLICITADO'}];
  const STATUS_SUG=['PAGAMENTO SOLICITADO','PAGO HOJE - AGUARDANDO','PAGO - AGUARDANDO ENTREGA','EM TRÂNSITO','ENTREGUE'];
- function quadroSol(sol){
-  const ls=sol.linhas.slice().sort((a,b)=>(!!a.entregue-!!b.entregue)||String(a.entrega||'9').localeCompare(String(b.entrega||'9')));
+ function quadroSol(sol,owner){
+  const ls=sol.linhas.map((x,i)=>({...x,_i:i})).sort((a,b)=>(!!a.entregue-!!b.entregue)||String(a.entrega||'9').localeCompare(String(b.entrega||'9')));
   let h='<h3 style="margin:18px 0 6px">SOLICITAÇÕES DE TINTA EM ANDAMENTO'+(sol.em?' <small style="font-weight:400;color:#5B6875">· atualizado em '+esc(dtHora(sol.em))+'</small>':'')+'</h3>';
   if(!ls.length)return h+'<p class="nt-note">Nenhuma solicitação lançada.</p>';
   const tq=ls.filter(x=>!x.entregue).reduce((s,x)=>s+num(x.qtde),0),tv=ls.filter(x=>!x.entregue).reduce((s,x)=>s+num(x.valor),0);
-  h+='<div class="tbl"><table class="nt-sol"><thead><tr><th>RC</th><th>PEDIDO</th><th>FORN</th><th>CÓDIGO INTERNO</th><th>COR</th><th class="n">VALOR</th><th class="n">QTDE kg</th><th>DATA ENTREGA</th><th>ENTREGUE</th><th>STATUS</th><th>OBSERVAÇÃO</th></tr></thead><tbody>';
-  for(const x of ls)h+='<tr'+(x.entregue?' class="ent"':'')+'><td>'+esc(x.rc)+'</td><td>'+esc(x.pedido)+'</td><td>'+esc(x.forn)+'</td><td>'+esc(x.codigo)+'</td><td>'+(x.cor?'<span class="cor">'+esc(x.cor)+'</span>':'<small class="al">sem cor</small>')+'</td><td class="n">'+(num(x.valor)?brl(x.valor):'')+'</td><td class="n"><b>'+fmt(x.qtde)+'</b></td><td>'+esc(br(x.entrega))+'</td><td>'+(x.entregue?'✔ entregue':'')+'</td><td class="st">'+esc(x.status)+'</td><td>'+esc(x.obs)+'</td></tr>';
-  return h+'<tr class="tot"><td colspan="5">A CHEGAR (não entregue)</td><td class="n">'+brl(tv)+'</td><td class="n">'+fmt(tq)+'</td><td colspan="4"></td></tr></tbody></table></div>';
+  h+='<div class="tbl"><table class="nt-sol"><thead><tr><th>RC</th><th>PEDIDO</th><th>FORN</th><th>CÓDIGO INTERNO</th><th>COR</th><th class="n">VALOR</th><th class="n">QTDE kg</th><th>DATA ENTREGA</th><th>ENTREGUE</th><th>STATUS</th><th>OBSERVAÇÃO</th>'+(owner?'<th>EXCLUIR</th>':'')+'</tr></thead><tbody>';
+  for(const x of ls)h+='<tr'+(x.entregue?' class="ent"':'')+'><td>'+esc(x.rc)+'</td><td>'+esc(x.pedido)+'</td><td>'+esc(x.forn)+'</td><td>'+esc(x.codigo)+'</td><td>'+(x.cor?'<span class="cor">'+esc(x.cor)+'</span>':'<small class="al">sem cor</small>')+'</td><td class="n">'+(num(x.valor)?brl(x.valor):'')+'</td><td class="n"><b>'+fmt(x.qtde)+'</b></td><td>'+esc(br(x.entrega))+'</td><td>'+(x.entregue?'✔ entregue':'')+'</td><td class="st">'+esc(x.status)+'</td><td>'+esc(x.obs)+'</td>'+(owner?'<td style="text-align:center"><button type="button" class="btn sec" data-sol-excluir="'+x._i+'" title="Excluir esta solicitação" style="padding:3px 10px;color:#B42318;border-color:#B42318">✖ EXCLUIR</button></td>':'')+'</tr>';
+  h+='<tr class="tot"><td colspan="5">A CHEGAR (não entregue)</td><td class="n">'+brl(tv)+'</td><td class="n">'+fmt(tq)+'</td><td colspan="'+(owner?5:4)+'"></td></tr></tbody></table></div>';
+  if(owner)h+='<button type="button" class="btn sec" data-sol-zerar style="margin-top:6px;color:#B42318;border-color:#B42318">EXCLUIR TODAS AS SOLICITAÇÕES</button>';
+  return h;
  }
  function editorSol(sol){
   const cores=CATALOGO.map(([c])=>c);
   const linha=(x,i)=>{x=x||{};const ops='<option value=""></option>'+[...new Set([...cores,x.cor].filter(Boolean))].map(c=>'<option'+(c===x.cor?' selected':'')+'>'+esc(c)+'</option>').join('');
    return '<tr data-sol-row><td><input data-f="rc" value="'+esc(x.rc)+'" style="width:80px"></td><td><input data-f="pedido" value="'+esc(x.pedido)+'" style="width:105px"></td><td><input data-f="forn" value="'+esc(x.forn)+'" style="width:60px"></td><td><input data-f="codigo" value="'+esc(x.codigo)+'" style="width:220px" placeholder="TINTA AR BRANCO RAL 9003.01 (7312)"></td><td><select data-f="cor">'+ops+'</select></td><td><input data-f="valor" value="'+esc(x.valor!==undefined&&x.valor!==null&&x.valor!==''?num(x.valor).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}):'')+'" style="width:95px" placeholder="53.855,20"></td><td><input data-f="qtde" value="'+esc(x.qtde!==undefined&&x.qtde!==null&&x.qtde!==''?String(x.qtde).replace('.',','):'')+'" style="width:65px"></td><td><input type="date" data-f="entrega" value="'+esc(x.entrega||'')+'" style="width:130px"></td><td style="text-align:center"><input type="checkbox" data-f="entregue"'+(x.entregue?' checked':'')+' style="width:auto"></td><td><input data-f="status" list="nt-status-sug" value="'+esc(x.status)+'" style="width:170px"></td><td><input data-f="obs" value="'+esc(x.obs)+'" style="width:150px"></td><td style="text-align:center"><input type="checkbox" data-f="del" style="width:auto" title="Tirar esta linha"></td></tr>'};
-  let h='<details class="lan sol"><summary>LANÇAR / EDITAR SOLICITAÇÕES DE TINTA — só Edvaldo</summary><div class="in"><p class="nt-note">Edite direto nas linhas e clique SALVAR uma vez. A cor é escolhida sozinha pelo RAL do código interno (ex.: RAL 9003.03 → BCO03); confira. Marque ENTREGUE quando a tinta chegar (sai do "a chegar"; lance o novo estoque no quadro de estoque). Marque TIRAR para apagar a linha.</p>'
+  let h='<details class="lan sol"><summary>LANÇAR / EDITAR SOLICITAÇÕES DE TINTA — só Edvaldo</summary><div class="in"><p class="nt-note">Edite direto nas linhas e clique SALVAR uma vez. A cor é escolhida sozinha pelo RAL do código interno (ex.: RAL 9003.03 → BCO03); confira. Marque ENTREGUE quando a tinta chegar (sai do "a chegar"; lance o novo estoque no quadro de estoque). Para apagar uma solicitação já salva, use o botão ✖ EXCLUIR na linha do quadro acima.</p>'
    +'<datalist id="nt-status-sug">'+STATUS_SUG.map(x=>'<option value="'+esc(x)+'">').join('')+'</datalist>'
    +'<div class="tbl"><table class="nt-sol-ed"><thead><tr><th>RC</th><th>PEDIDO</th><th>FORN</th><th>CÓDIGO INTERNO</th><th>COR</th><th>VALOR (R$)</th><th>QTDE kg</th><th>DATA ENTREGA</th><th>ENTREGUE</th><th>STATUS</th><th>OBSERVAÇÃO</th><th>TIRAR</th></tr></thead><tbody data-sol-body>'
    +sol.linhas.map(linha).join('')+linha({},0)+'</tbody></table></div>'
-   +'<button type="button" class="btn sec" data-sol-nova>+ NOVA LINHA</button> <button type="button" class="btn sec" data-sol-ex title="Só preenche os campos; grava ao clicar SALVAR">PREENCHER COM AS 4 SOLICITAÇÕES DE 04/12</button> <button type="button" class="btn" data-sol-salvar>SALVAR SOLICITAÇÕES</button></div></details>';
+   +'<button type="button" class="btn sec" data-sol-nova>+ NOVA LINHA</button> <button type="button" class="btn" data-sol-salvar>SALVAR SOLICITAÇÕES</button></div></details>';
   editorSol.linha=linha;return h;
  }
  function validarSol(linhas){
@@ -311,17 +307,24 @@
   const ab=linhas.filter(x=>!x.entregue);
   return 'Solicitações de tinta · '+antes+' → '+linhas.length+' linha(s) · a chegar '+fmt(ab.reduce((s,x)=>s+x.qtde,0))+' kg';
  }
- function ligarSol(host){
+ function ligarSol(host,sol){
   const b=host.querySelector('[data-sol-salvar]');if(!b)return;
   const st=host.querySelector('#nt-status'),msg=(t,ok)=>{st.textContent=t;st.className=ok?'okm':'err';st.scrollIntoView({block:'nearest'})};
+  // EXCLUIR direto no quadro: um clique + confirmação, grava na hora (sem senha)
+  const gravarSem=async(fica,txtOk)=>{
+   host.querySelectorAll('button,input,select').forEach(x=>x.disabled=true);msg('Excluindo e publicando…',true);
+   try{aviso=txtOk;await window.centralCloud.save({action:'tinta_solicitacoes',linhas:fica,obs:'Exclusão na aba Necessidade de tinta'});}
+   catch(e){aviso=null;msg(e.message,false);host.querySelectorAll('button,input,select').forEach(x=>x.disabled=false)}};
+  host.querySelectorAll('[data-sol-excluir]').forEach(bt=>bt.onclick=()=>{
+   const i=Number(bt.dataset.solExcluir),x=sol.linhas[i];if(!x)return;
+   const nome=[x.rc&&'RC '+x.rc,x.pedido&&'pedido '+x.pedido,x.cor,fmt(x.qtde)+' kg'].filter(Boolean).join(' · ');
+   if(!confirm('Excluir esta solicitação de tinta?\n\n'+nome))return;
+   gravarSem(sol.linhas.filter((_,k)=>k!==i),'EXCLUÍDA: '+nome+'.')});
+  const z=host.querySelector('[data-sol-zerar]');
+  if(z)z.onclick=()=>{if(!confirm('Excluir TODAS as '+sol.linhas.length+' solicitações de tinta? O quadro fica zerado.'))return;gravarSem([],'Quadro de solicitações de tinta zerado.')};
   const corAuto=tr=>{const c=tr.querySelector('[data-f="codigo"]'),s=tr.querySelector('[data-f="cor"]');c.oninput=()=>{const k=corDoCodigo(c.value);if(k)s.value=k}};
   host.querySelectorAll('[data-sol-row]').forEach(corAuto);
   host.querySelector('[data-sol-nova]').onclick=()=>{const tb=host.querySelector('[data-sol-body]');tb.insertAdjacentHTML('beforeend',editorSol.linha({}));corAuto(tb.lastElementChild)};
-  host.querySelector('[data-sol-ex]').onclick=()=>{const tb=host.querySelector('[data-sol-body]');
-   const tem=new Set([...tb.querySelectorAll('[data-sol-row]')].map(tr=>tr.querySelector('[data-f="rc"]').value.trim()).filter(Boolean));
-   tb.querySelectorAll('[data-sol-row]').forEach(tr=>{if(![...tr.querySelectorAll('input:not([type=checkbox]),select')].some(x=>x.value.trim()))tr.remove()});
-   let n=0;for(const x of SOL_IMAGEM){if(tem.has(x.rc))continue;tb.insertAdjacentHTML('beforeend',editorSol.linha(x));corAuto(tb.lastElementChild);n++}
-   msg(n?n+' solicitação(ões) preenchidas. Confira e clique SALVAR SOLICITAÇÕES.':'As 4 solicitações já estão na lista.',true)};
   b.onclick=async()=>{
    let linhas;
    try{
