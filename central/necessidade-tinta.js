@@ -84,8 +84,8 @@
   const linhas=[...cores.values()].map(o=>({...o,extrudado:o.fila+o.emb,carteira:o.P7+o.P4+o.outra}))
    .map(o=>{const total=o.extrudado+o.carteira,e=est.cores[o.cor],ek=e?num(e.kg):null,te=tinta(o.extrudado),tc=tinta(o.carteira),tt=te+tc;
     return {...o,total,tintaExt:te,tintaCart:tc,tintaTotal:tt,estoque:ek,estoqueEm:e?.em||null,saldoExt:(ek||0)-te,saldo:(ek||0)-tt,chegar:chegar[o.cor]||0,saldoChegar:(ek||0)+(chegar[o.cor]||0)-tt}})
-   .filter(o=>o.total>=0.5||o.estoque!==null||o.chegar>0||CAT.has(o.cor))
-   .sort((a,b)=>b.total-a.total||a.cor.localeCompare(b.cor));
+   .filter(o=>o.cor!=='NT'&&(o.total>=0.5||o.estoque!==null||o.chegar>0||CAT.has(o.cor))) // NT (natural) não leva tinta: fora do quadro (Edvaldo, 16/12/2026)
+   .sort(ordemCor); // sequência numérica da cor: BCO01, BCO02... (Edvaldo, 16/12/2026)
   const soma=k=>linhas.reduce((s,o)=>s+num(o[k]),0);
   const tot={fila:soma('fila'),emb:soma('emb'),P7:soma('P7'),P4:soma('P4'),outra:soma('outra'),bloq:soma('bloq'),extrudado:soma('extrudado'),carteira:soma('carteira'),total:soma('total'),
    tintaExt:soma('tintaExt'),tintaCart:soma('tintaCart'),tintaTotal:soma('tintaTotal'),estoque:soma('estoque'),
